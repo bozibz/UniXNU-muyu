@@ -150,6 +150,55 @@ def main():
         r2 = subprocess.run([sys.executable, str(selector), str(board)], capture_output=True, text=True)
         check("select-muyu-gpu-board.py refuses a second application",
               r2.returncode != 0 and "exactly once" in r2.stderr)
+        # --no-accelerator leaves build-adreno740-accelerator.py out (no 24A446 IOAccelerator base ABI fixture yet)
+        board2 = Path(tmp) / "board-noaccel.toml"
+        shutil.copyfile(ROOT / "board.toml", board2)
+        r3 = subprocess.run([sys.executable, str(selector), "--no-accelerator", str(board2)],
+                            capture_output=True, text=True)
+        ok3 = r3.returncode == 0
+        if ok3:
+            picked2 = tomllib.loads(board2.read_text(encoding="utf-8"))
+            a2 = picked2["kernel"]["archives"]
+            anchor2 = a2.index("build-fileset-release-reference.py --tree . --lto")
+            ok3 = (a2[anchor2 - 3:anchor2] == ["prepare-muyu-gmu.py", "component:Adreno740",
+                                               "build-native-adreno-kits.py"]
+                   and "build-adreno740-accelerator.py" not in a2
+                   and picked2["components"]["include"][-2:] == ["Adreno740", "AdrenoMetal"])
+        check("select-muyu-gpu-board.py --no-accelerator omits build-adreno740-accelerator.py", ok3, r3.stderr[-400:])
+
+        # the GPU defconfig is the logo config + CONFIG_XNU_NATIVE_ADRENO: both selectors apply, GPU first.
+        # build-muyu-gop-legacy-27.py compiles GpuPowerProbe.cpp against build/sheng-gmu and build/adreno740/include,
+        # so the GPU archives must precede the display archive in [kernel] archives.
+        board3 = Path(tmp) / "board-gpu-logo.toml"
+        shutil.copyfile(ROOT / "board.toml", board3)
+        r4 = subprocess.run([sys.executable, str(selector), "--no-accelerator", str(board3)],
+                            capture_output=True, text=True)
+        r5 = subprocess.run([sys.executable, str(ROOT / "scripts/select-muyu-logo-board.py"), str(board3)],
+                            capture_output=True, text=True)
+        ok4 = r4.returncode == 0 and r5.returncode == 0
+        if ok4:
+            picked3 = tomllib.loads(board3.read_text(encoding="utf-8"))
+            a3 = picked3["kernel"]["archives"]
+            anchor3 = a3.index("build-fileset-release-reference.py --tree . --lto")
+            ok4 = (a3[anchor3 - 4:anchor3] == ["prepare-muyu-gmu.py", "component:Adreno740",
+                                               "build-native-adreno-kits.py", "build-muyu-gop-legacy-27.py"]
+                   and picked3["components"]["include"][-5:] == ["Adreno740", "AdrenoMetal", "GopFramebuffer",
+                                                                 "QcomGeniSpi", "ShengNovatekTouch"]
+                   and picked3["kernel"].get("embedded_components") == {"GopFramebuffer": "build-muyu-gop-legacy-27.py"})
+        check("GPU selector then logo selector: GPU archives precede the display archive (probe sees build/sheng-gmu)",
+              ok4, (r4.stderr + r5.stderr)[-400:])
+        board4 = Path(tmp) / "board-logo-gpu.toml"
+        shutil.copyfile(ROOT / "board.toml", board4)
+        r6 = subprocess.run([sys.executable, str(ROOT / "scripts/select-muyu-logo-board.py"), str(board4)],
+                            capture_output=True, text=True)
+        r7 = subprocess.run([sys.executable, str(selector), "--no-accelerator", str(board4)],
+                            capture_output=True, text=True)
+        wrong_order = False
+        if r6.returncode == 0 and r7.returncode == 0:
+            a4 = tomllib.loads(board4.read_text(encoding="utf-8"))["kernel"]["archives"]
+            wrong_order = a4.index("build-muyu-gop-legacy-27.py") < a4.index("prepare-muyu-gmu.py")
+        check("logo selector then GPU selector is the wrong order (display archive ends up before prepare-muyu-gmu.py)",
+              wrong_order)
 
     # the device copy of build-arm-driver.py must feed the archive the kits script and the kernel link expect
     arm_driver = (ROOT / "scripts/build-arm-driver.py").read_text(encoding="utf-8")
@@ -158,6 +207,41 @@ def main():
     check("build-arm-driver.py Adreno740 includes kits/muyu and build/sheng-gmu",
           "str(ROOT / 'kits/muyu')" in arm_driver and "str(ROOT / 'build/sheng-gmu')" in arm_driver
           and "kits/braveark" not in arm_driver.split("if component == 'Adreno740':", 1)[-1].split("\n#", 1)[0])
+
+    # uke's Adreno bring-up probe + cliffs GpuPowerBoard + DCVS OPPs live in package/ (= kits/muyu in the build tree)
+    probe = (ROOT / "package/GpuPowerProbe.cpp").read_text(encoding="utf-8", errors="replace")
+    board_h = (ROOT / "package/GpuPowerBoard.h").read_text(encoding="utf-8", errors="replace")
+    dcvs = ROOT / "package/GpuDcvsOpps.h"
+    check("package/GpuPowerProbe.cpp is uke's Adreno probe (gpu-power, DCVS OPPs, idle/revote hooks)",
+          'PE_parse_boot_argn("gpu-power"' in probe and '#include "GpuDcvsOpps.h"' in probe
+          and "native_gpu_idle" in probe and "native_gpu_revote_now" in probe
+          and "native_gpu_dcvs[15]" in probe and "native_gpu_power_stage" in probe)
+    check("package/GpuPowerBoard.h is the cliffs layout (CX GDSCR 0x908c, cfg_ahb 0x010, AHB 0x90c8, GMU 0x90e4)",
+          "#define GPB_CC_CX_GDSCR 0x908c" in board_h and "#define GPB_GCC_GPU_CFG_AHB 0x010" in board_h
+          and "#define GPB_CC_AHB_CLK 0x90c8" in board_h and "#define GPB_CC_CX_GMU_CLK 0x90e4" in board_h
+          and "#define GPB_CC_CX_GDS_HW_CTRL 0x90a0" in board_h)
+    check("package/GpuDcvsOpps.h loads the GMU OPP table and rejects malformed ones",
+          dcvs.is_file() and '#include "AdrenoHfiStartup.h"' in dcvs.read_text(encoding="utf-8")
+          and "config.gpu[0].hz" in dcvs.read_text(encoding="utf-8"))
+
+    # the 24A446 display archive (build-muyu-gop-legacy-27.py) compiles the probe only with the Adreno driver linked,
+    # and LegacyDisplayProbe27.cpp starts it through a weak import
+    gop_legacy = (ROOT / "scripts/build-muyu-gop-legacy-27.py").read_text(encoding="utf-8")
+    probe27 = (ROOT / "package/LegacyDisplayProbe27.cpp").read_text(encoding="utf-8")
+    check("build-muyu-gop-legacy-27.py compiles GpuPowerProbe.cpp only when XNU_NATIVE_ADRENO=1",
+          "XNU_NATIVE_ADRENO" in gop_legacy and "kits/muyu/GpuPowerProbe.cpp" in gop_legacy
+          and "*([adreno_obj] if adreno_enabled else [])" in gop_legacy
+          and "drivers/Adreno740" in gop_legacy and "build/sheng-gmu" in gop_legacy)
+    check("LegacyDisplayProbe27.cpp calls sheng_gpu_power_probe through a weak import",
+          "void sheng_gpu_power_probe(void) __attribute__((weak_import))" in probe27
+          and "if (&sheng_gpu_power_probe) sheng_gpu_power_probe();" in probe27)
+    votes_c = (ROOT / "package/ShengGmuVotes.c").read_text(encoding="utf-8")
+    check("package/ShengGmuVotes.c is uke's (sheng_gmu_build_fail counter + ShengGmuPerfVote for DCVS)",
+          "volatile uint32_t sheng_gmu_build_fail;" in votes_c and "unsigned ShengGmuPerfVote(unsigned perf,unsigned *bandwidth)" in votes_c)
+    check("build-muyu-gop-legacy-27.py defines weak shims for the probe's 17-line-only imports",
+          all(name in gop_legacy for name in ("native_hid_input_events", "native_usb_stats", "native_buttons_stats",
+                                               "native_backlight_stats", "native_bluetooth_stats",
+                                               "boot_progress_ext", "sheng_cpufreq_probe", "native_adreno_trace_stage")))
 
     print()
     if FAILS:

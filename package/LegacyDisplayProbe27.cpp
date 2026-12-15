@@ -32,6 +32,11 @@ extern "C" void muyu_buttons27_start();
 extern "C" bool muyu_buttons27_status(char *, size_t, unsigned);
 extern "C" void muyu_touch27_start();
 extern "C" bool muyu_touch27_status(char *, size_t, unsigned);
+// The Adreno 735 bring-up probe (package/GpuPowerProbe.cpp: gpu-power=<n> / sheng-gpu-power=<n>, gpu-zap,
+// gpu-wc, gpu-walk, gpu-coherent, gpu-owned-coherent, gpu-metal) is compiled into this archive only when
+// CONFIG_XNU_NATIVE_ADRENO=y links the Adreno 740 driver (build-muyu-gop-legacy-27.py). Weak, so a display
+// build without the driver keeps linking and starts nothing.
+extern "C" void sheng_gpu_power_probe(void) __attribute__((weak_import));
 // The board archive uses IOKit flags, which hide this kernel-private declaration.
 extern "C" void thread_terminate_self(void);
 static IOService *pendingLegacyDisplay;
@@ -1165,6 +1170,9 @@ void native_legacy_display_probe(void) {
 void native_legacy_display_late_probe(void);
 void native_legacy_display_late_probe(void) {
     if (!native_legacy_stage) return;
+    // Default-off GPU bring-up: inert unless the gpu-power/sheng-gpu-power boot argument is present, and
+    // only defined when the Adreno 740 driver archive is linked (see the weak declaration above).
+    if (&sheng_gpu_power_probe) sheng_gpu_power_probe();
     IOService *display=pendingLegacyDisplay;if(!display){native_legacy_display_checkpoint();return;}pendingLegacyDisplay=nullptr;
     native_legacy_surface_status=OSKextLoadKextWithIdentifier("com.apple.iokit.IOSurface");
     // The IOSurface root service: iOS and iPadOS name it IOCoreSurfaceRoot; macOS leaves it unnamed, so its name is its class,

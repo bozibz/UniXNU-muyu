@@ -38,13 +38,20 @@ OPP / 固件 / DTB 事实喂给它、再把构建链接上。
 | `scripts/derive-muyu-gmu-inputs.py` | 从 muyu 自己的 `fw/stock/dtb_3.dtb` + `fw/android-harvest` + `scripts/data/adreno-profiles.json` 派生并记录一份自包含的 `scripts/data/muyu-gmu-inputs.json`（uke `uke-gpu-inputs.json` 的字段形状，纯 Python FDT 解析，不需要 `fdtget`） |
 | `scripts/data/muyu-gmu-inputs.json` | 派生结果：11 GPU OPP + off、2 GMU OPP + off、7 档带宽、19 条 RSC/PDC 写、37 个寄存器偏移、5 个窗口、SID、cmd-db、zap、BCM 策略、三个固件 pin（含 muyu 自己的 ZAP `463ba9b7…`） |
 | `scripts/prepare-muyu-gmu.py` | uke `prepare-uke-gmu.py` 构建模式的 muyu 版：核对 `board.toml [gpu]`、校验固件 pin（有文件就校验、没有就留弱符号）、生成 `build/sheng-gmu/{ShengGmuSource.h,ShengGmuVotesSource.h,ShengGmuCommandDbSource.h,muyu-gmu-report.json}`；`XNU_NATIVE_ADRENO != 1` 时 SKIP |
-| `scripts/check-muyu-gmu-port.py` | host 自检：跑一遍生成器并断言 27 项常量（chip id、窗口、池地址、OPP、BCM、cmd-db、驱动 profile 等） |
+| `scripts/check-muyu-gmu-port.py` | host 自检：跑一遍生成器并断言常量（chip id、窗口、池地址、OPP、BCM、cmd-db、驱动 profile、选择器/探针接线等 43 项） |
 | `configs/muyu-gpu_defconfig` | `muyu-logo_defconfig` + `CONFIG_XNU_NATIVE_ADRENO=y`（非默认配置） |
 | `scripts/build-adreno740-accelerator.py` | uke 的 `AGXAccelerator` 分阶段构建脚本，原样拷入（已按 `UNIXNU_IPSW_BUILD` 区分 24A446 的 `IOAcceleratorES` 路径；`scripts/data/ioaccelerator-base-abi-24A446.json` 仍需在 CI 里用 `audit-target-accelerator-base.py` 生成） |
 | `scripts/build-native-adreno-kits.py` | 替换为 uke 版本（`kits/muyu`、`build/sheng-gmu/*.h`、`scripts/data/muyu-gmu-inputs.json`、`.cache/firmware/muyu-gpu`、哨兵 `MUYUFW_*`），把 GMU/SMMU/PM4 kit 与三块固件并入 `build/adreno740/libAdreno740.a` |
 | `scripts/make-muyu-adt.py` | 新增可选参数 `--gmu-pool base:bytes`：给出时才在 `/chosen` 下发 `gmu-memory` 节点（默认不输出，现有构建的内存图不变） |
-| `scripts/select-muyu-gpu-board.py` | CI 一次性 checkout 的 GPU 选择器：追加 `Adreno740`/`AdrenoMetal` 与 4 条 archives，重复应用拒绝 |
+| `scripts/select-muyu-gpu-board.py` | CI 一次性 checkout 的 GPU 选择器：追加 `Adreno740`/`AdrenoMetal` 与 4 条 archives，重复应用拒绝；`--no-accelerator` 去掉 `build-adreno740-accelerator.py` |
+| `package/GpuPowerProbe.cpp` | 换成 uke 的完整 GPU 探针（2243 行）：`gpu-power=<n>`/`sheng-gpu-power=<n>`（含 `sheng-gpu-zap`、`gpu-zap`、`gpu-wc`、`gpu-walk`、`gpu-coherent`、`gpu-owned-coherent`、`gpu-metal`、`gpu-selftest` 等），从 GCC/GPUCC 上电一路到 GMU 冷启动、GX 上电、GPU SMMU/CP 初始化、ZAP、自检和 Metal accelerator 发布；还定义 `native_gpu_dcvs[15]`、`native_gpu_idle()`、`native_gpu_revote_now()` |
+| `package/GpuPowerBoard.h` / `GpuPowerBoardTests.c` | 换成 uke 的 cliffs 偏移版（muyu 原来的是 SM8550 偏移：`GPB_CC_CX_GDSCR 0x9108` 等，只有旧的 sheng 探针在用）；host 测试 5 + 16 例通过 |
+| `package/GpuDcvsOpps.h` | 新增：uke 的 DCVS OPP 表（校验 GMU 下发的 0/递增 OPP 表，拒绝畸形表） |
+| `package/ShengGmuVotes.c` | 换成 uke 版：补上 `sheng_gmu_build_fail` 失败原因计数和 `ShengGmuPerfVote()`（DCVS 投票用）；muyu 的 `ShengGmu.c`/`ShengGmu.h` 保留自己的两处改动（poll 超时 10 ms、`pre_hfi` 钩子） |
+| `package/LegacyDisplayProbe27.cpp` | 在 `native_legacy_display_late_probe()` 里通过 weak_import 调用 `sheng_gpu_power_probe()`：只有链接了 Adreno 驱动的构建才有这个函数，默认无 boot-arg 时是空操作 |
+| `scripts/build-muyu-gop-legacy-27.py` | 24A446 显示 archive 的实际构建脚本：`XNU_NATIVE_ADRENO=1` 时才编译 `GpuPowerProbe.cpp` 进 `libNativeLegacyDisplay.late.a`，并在生成的 `LegacyDisplaySupport27.cpp` 里为探针引用的 17 线专属符号（`native_hid_input_events`、`native_usb_stats`、`native_buttons_stats`、`native_backlight_stats`、`native_bluetooth_stats`、`boot_progress_ext{,_wide}`、`sheng_cpufreq_probe`、`native_adreno_trace_stage`）提供 weak 定义 |
 | `scripts/build-arm-driver.py` | `Adreno740` 分支改输出 `build/adreno740`、include `kits/muyu` + `build/adreno740/include` |
+| `scripts/check-gpu-power-host.py` | 指向 `package/`（构建树里是 `kits/muyu`），与 uke 版一致；可加 `--cc` |
 | `docs/GPU-UKE-PORT.md` | 本文 |
 
 ### 2.1 生成的头文件相对 17 线老脚本多出来的东西
@@ -70,7 +77,11 @@ python scripts/derive-muyu-gmu-inputs.py --dtb <muyu dtb_3.dtb> ... \
 PASS: wrote scripts/data/muyu-gmu-inputs.json (11 GPU OPPs + off, 7 bandwidths, 19 RSC writes, 37 defines)
 
 python scripts/check-muyu-gmu-port.py
-PASS: 33 checks
+PASS: 43 checks
+
+# GPU 电源/时钟状态机 host 测试（MinGW gcc 16.2；无 ASan 运行时，去掉 -fsanitize 后编译运行）
+PASS: 5 GMU clock bring-up cases (Linux PLL/RCG/branch values and order, lock and update timeouts, running PLL, CX off)
+PASS: 16 gated-sequence cases over a software register peer (mode gating, single Linux-style AHB enable, prerequisite skips, window absence, SMR scan cap)
 ```
 
 `muyu-gmu-inputs.json` 里 `provenance.hardware_registers_observed = false`、`report.hardware_ready = false`：
@@ -84,8 +95,18 @@ PASS: 33 checks
    所以沿用仓库里 logo 构建的现成做法（`scripts/select-muyu-logo-board.py`），新增
    **`scripts/select-muyu-gpu-board.py`**：在 CI 的一次性 checkout 里对 `device/board.toml` 打补丁，
    默认 `board.toml` 保持零 GPU 条目（`check-muyu-gmu-port.py` 有断言）。
-   用法：`python3 device/scripts/select-muyu-gpu-board.py device/board.toml`（仅 `muyu-gpu_defconfig` 这类
-   `CONFIG_XNU_NATIVE_ADRENO=y` 的构建；重复应用会报错拒绝）。
+   用法（`muyu-gpu_defconfig` 是 `muyu-logo_defconfig` + `CONFIG_XNU_NATIVE_ADRENO=y`，两个选择器都要用，
+   **GPU 选择器先、logo 选择器后**）：
+
+   ```bash
+   python3 device/scripts/select-muyu-gpu-board.py --no-accelerator device/board.toml
+   python3 device/scripts/select-muyu-logo-board.py device/board.toml
+   ```
+
+   顺序原因：`build-muyu-gop-legacy-27.py` 在 `XNU_NATIVE_ADRENO=1` 时编译 `GpuPowerProbe.cpp`，需要
+   `build/sheng-gmu/*.h`（`prepare-muyu-gmu.py`）和 `build/adreno740/include`（`component:Adreno740`），
+   所以 GPU 的三条 archives 必须排在显示 archive 之前；反过来的话显示 archive 会跑到 `prepare-muyu-gmu.py`
+   前面。`check-muyu-gmu-port.py` 两种顺序都有断言（正确顺序 PASS、错误顺序能被识别）。重复应用会报错拒绝。
    选择器做的事：
    - `[components] include` 追加 `"Adreno740"`, `"AdrenoMetal"`（`AdrenoPM4` / `AdrenoFirmware` / `ArmSmmu4K` /
      `Sm8550Platform` 随 `Adreno740` 的 dependencies 自动带入；`GopFramebuffer` 仍由 logo 构建自己的选择器负责，
@@ -106,10 +127,13 @@ PASS: 33 checks
      找不到就调 `scripts/audit-target-accelerator-base.py` 现场审计 24A446 kernelcache——**要么在 CI 里
      让它跑一次并把产物提交回仓库，要么先在 GPU 首轮构建里把 `build-adreno740-accelerator.py` 从 archives 去掉**
      （只验证 `prepare → component:Adreno740 → kits → 内核链接`）。
-2. **`GpuPowerProbe`**：muyu 现在的是 17 线老版（只认 `sheng-gpu-power`、没有池 adopt、没有 `gpu-metal`）。
-   uke 的新版（2243 行）多了 `gpu-power` / `gpu-metal` / `gpu-coherent` / `gpu-owned-coherent` / `gpu-pool` 等参数，
-   且 `GpuPowerBoard.h` 是 cliffs 偏移（muyu 的 `GpuPowerBoard.h` 还是 SM8550 的）。移植时要一起换，
-   并确认 muyu 自己的 `MuyuGpuPowerProbe.cpp` 与它不冲突。
+2. **`GpuPowerProbe`（已落地）**：已换成 uke 的 2243 行探针（`gpu-power` / `gpu-metal` / `gpu-coherent` /
+   `gpu-owned-coherent` / `gpu-zap` / `gpu-wc` / `gpu-walk` / `gpu-selftest` 等），`GpuPowerBoard.h` /
+   `GpuPowerBoardTests.c` 换成 cliffs 偏移，新增 `GpuDcvsOpps.h`，`ShengGmuVotes.c` 换成 uke 版
+   （`ShengGmuPerfVote` / `sheng_gmu_build_fail`）。探针只在 `XNU_NATIVE_ADRENO=1` 时编进 24A446 显示
+   archive（`build-muyu-gop-legacy-27.py`），并由 `LegacyDisplayProbe27.cpp` 通过 weak_import 调用
+   `sheng_gpu_power_probe()`；17 线专属引用由构建脚本生成的 weak 定义兜底。muyu 的
+   `MuyuGpuPowerProbe.cpp`（`muyu-gpu-power`，17 线）原样保留，不冲突。**还没编译过**。
 3. **ADT `gmu-memory` 节点**：`scripts/make-muyu-adt.py --gmu-pool 0xc8000000:0x2000000` 已支持（默认关闭，
    现有构建不变）；CI 里把 `--gmu-pool` 传给 payload 步骤即可。否则驱动 `adopt` 不到池，会退回
    `kmem_alloc_contig` 并在 userland 起来后 OOM（uke `docs/GPU-PORT.md` mode 4 的教训）。

@@ -1,10 +1,12 @@
 ﻿muyuPkg MemoryMapLib: reserve the 0xc8000000/32 MiB GMU Pool
 
 Applied in the local Mu-Silicium tree at D:\muyu-build\uefi-sheng
-(Platforms/Xiaomi/muyuPkg/Library/MemoryMapLib/MemoryMapLib.c).
-The UEFI image still has to be rebuilt there (CLANGPDB with a mingw32
-toolchain: CLANG_BIN containing clang.exe/lld-link.exe/mingw32-make.exe) and
-flashed; the pre-change image is kept as Mu-muyu.pre-gmu.img.
+(Platforms/Xiaomi/muyuPkg/Library/MemoryMapLib/MemoryMapLib.c) and rebuilt
+(2026-12-15, NDK clang 21 + MinGW make as CLANG_BIN, MAX_CONCURRENT_THREAD_NUMBER=4):
+D:\muyu-build\uefi-sheng\Mu-muyu.img (copy E:\muyu-work\Mu-muyu-gmu-pool.img),
+sha256 55F66E23F400B8029418F59D93A0589A9DF7ED983B99A5F8A55D8E83314DB22D,
+assembled with Build/initrd.fat + Build/muyu-initrd.dtb like the 11/27 image.
+The pre-change image is kept as Mu-muyu.pre-gmu.img.
 
 diff --git a/Platforms/Xiaomi/muyuPkg/Library/MemoryMapLib/MemoryMapLib.c b/Platforms/Xiaomi/muyuPkg/Library/MemoryMapLib/MemoryMapLib.c
 --- a/Platforms/Xiaomi/muyuPkg/Library/MemoryMapLib/MemoryMapLib.c

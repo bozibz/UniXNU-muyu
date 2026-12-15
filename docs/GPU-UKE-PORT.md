@@ -149,20 +149,38 @@ PASS: 16 gated-sequence cases over a software register peer (mode gating, single
    DarwinBoot 窗口占用的还是 UEFI `GMU Pool` 预留（见下一条），否则内核 VM 之后可能把 `0xc8000000..`
    分配出去。muyu 的 payload 目前没有用 `owned_memory_outside_ranges`/`owned_memory_outside_reserved`
    （uke 用 `owned_memory_outside_reserved` 显式保 `0xc8000000:0x02000000`），要不要跟进等 UEFI 侧定了再说。
-4. **UEFI `GMU Pool`（源码已改，镜像待重建）**：Mu-Silicium 源码不在本仓库，但在本机
+4. **UEFI `GMU Pool`（已重建镜像）**：Mu-Silicium 源码不在本仓库，但在本机
    `D:\muyu-build\uefi-sheng`（`Platforms/Xiaomi/muyuPkg`）。已在
    `Platforms/Xiaomi/muyuPkg/Library/MemoryMapLib/MemoryMapLib.c` 的 `DXE_Heap` 之后加了 uke 同款条目：
    `{"GMU Pool", 0xC8000000, 0x02000000, AddMem, SYS_MEM, SYS_MEM_CAP, Reserv, WRITE_BACK_XN}`（备份
    `MemoryMapLib.c.bak-pre-gmu`，补丁存 `docs/uefi-muyu-gmu-pool.patch`）。
    - 为什么这样就够：muyu payload 没有 `/chosen/darwinboot-memory-excluded`，DarwinBoot 把窗口当成
      **单段 free memory**，任何 `Reserv` 条目都会把 free run 截断，窗口不会把 `0xc8000000..` 分给 XNU。
-   - **本机重建失败**：`DeviceBuild.py` 走 `ClangToolChain`，没有 VS 时要求 `CLANG_BIN` 指向同时有
-     `clang.exe` / `lld-link.exe` / `mingw32-make.exe` 的 mingw32 工具链（之前那次成功构建的日志里是
-     `mingw32-make`）；本机只有 `mingw32-make.exe`，没有 `lld-link.exe`。所以 `Mu-muyu.img` 仍是旧镜像
-     （sha256 `CB5AB436…`，旧镜像备份为 `Mu-muyu.pre-gmu.img`；失败的构建覆盖了 `Build/BUILDLOG_muyuPkg.txt`）。
-     需要在有该工具链的机器上执行 `python Platforms/Xiaomi/muyuPkg/DeviceBuild.py TARGET=DEBUG
-     ENABLE_SECUREBOOT=0 FD_BASE=0xa7100000 FD_SIZE=0x300000 FD_BLOCKS=0x300 DEVICE_MODEL=0`（或
-     `python build_uefi.py -d muyu`），再用 `mkbootimg.py` 产出新的 `Mu-muyu.img` 并刷入。
+   - **本机重建方法**（2026-12-15 成功）：
+     - 工具链：`CLANG_BIN=D:/Tools/android-ndk-r29/toolchains/llvm/prebuilt/windows-x86_64/bin/`（NDK
+       clang 21，补了 `ld.lld.exe`→`lld-link.exe`、MinGW `mingw32-make.exe` + `libintl-8.dll` +
+       `libiconv-2.dll`），PATH 前置该目录与 `D:\Tools\MinGW\mingw64\bin`、`D:\Tools\Python312`、
+       `D:\Tools\Python312\Scripts`、`D:\Tools\MinGit\cmd`，并设 `GIT_PYTHON_GIT_EXECUTABLE`。
+     - 命令：`python Platforms/Xiaomi/muyuPkg/DeviceBuild.py TARGET=DEBUG ENABLE_SECUREBOOT=0
+       FD_BASE=0xa7100000 FD_SIZE=0x300000 FD_BLOCKS=0x300 DEVICE_MODEL=0 MAX_CONCURRENT_THREAD_NUMBER=4`。
+       不加 `MAX_CONCURRENT_THREAD_NUMBER=4` 时 12 线程并发下 NDK clang 在 `FatPkg\EnhancedFatDxe\Misc.c`
+       处 OOM 崩溃（`0xE06D7363`，日志里是 C++ 异常栈，单文件重编 0.3 s 通过）。
+     - PostBuild 的 `FlattenPdbs` 插件会批量 `unlink` 50+ 个旧 PDB，被本机沙箱的批量删除拦截（`SystemExit: 1`），
+       构建时临时把 `Mu_Basecore/BaseTools/Plugin/FlattenPdbs/FlattenPdbs_plug_in.yaml` 改名即可
+       （FV 在此之前已经生成，插件只做符号拷贝，不参与 FV）。
+     - 镜像组装**不能**直接用 `build_uefi.py` 的 `create_android_boot_img`：它拿 `Resources/ramdisk`
+       当 ramdisk，而该文件是 5 字节占位符 `dummy`。11/27 的旧镜像实际用的是
+       `Build/make_ramdisk_dt.py` 产出的 `Build/initrd.fat`（FAT12，含 `EFI/UniXNU/unixnu.toml`）和
+       `Build/muyu-initrd.dtb`（`/chosen` 里补了 `linux,initrd-start/end` 与 APFS 卷哈希）。
+       新镜像按同样布局重建：`SILICIUM_UEFI.fd-bootshim.gz`（1,237,919 B）+ `muyu-initrd.dtb`
+       （981,384 B）= `Build/muyuPkg/muyu-kernel`，`mkbootimg.py --header_version 4 --os_version 14.0.0
+       --os_patch_level 2026-02 --ramdisk Build/initrd.fat`；新镜像大小 3,702,784 B，头部除
+       kernel/ramdisk size 外与旧镜像逐字节一致，ramdisk 与 `initrd.fat` 相同。
+   - 产物：`D:\muyu-build\uefi-sheng\Mu-muyu.img`（副本 `E:\muyu-work\Mu-muyu-gmu-pool.img`），
+     sha256 `55F66E23F400B8029418F59D93A0589A9DF7ED983B99A5F8A55D8E83314DB22D`；解压内核得到的
+     `SILICIUM_UEFI.fd-bootshim` 含 `GMU Pool`，`FVMAIN.Fv` 有 45 处 `GMU Pool` 引用（已链入）。
+     旧镜像保留为 `Mu-muyu.pre-gmu.img`（sha256 `CB5AB436…`）。刷入后应在 UEFI 内存图里看到
+     `0xC8000000 + 0x02000000` 的 `Reserv` 段。
 5. **boot-args**：uke 用 `gpu-power=9`, `gpu-metal=1`, `gpu-dcvs=1`, `gpu-preempt=2`, `fb-gpu=1`, `gpu-addon=1`。
    muyu 的 `board.toml [payload] kernel_args` 有 ~1000 字节上限，加之前先数字节；`fb-gpu=1` 依赖
    `build-macos27-legacy-display.py` 的 27 线显示后端，而那份脚本现在**硬性要求 `26C5035r`**

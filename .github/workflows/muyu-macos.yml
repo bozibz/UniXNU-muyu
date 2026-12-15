@@ -117,6 +117,8 @@ jobs:
       DEVICE_REPOSITORY: Echo76945/UniXNU-muyu
       DEVICE_REF: cdab482a3e4906f6e3e13d092000c7b8f14402f6
       LOGO_DEVICE_REF: 5068a49899d901b00728ced688a55a67b8c9f49b
+      # muyu-gpu_defconfig: muyu-logo_defconfig + CONFIG_XNU_NATIVE_ADRENO (the GPU branch commit).
+      GPU_DEVICE_REF: 3f427b516a3f10d94d364596ef346a1164c3d404
       GOP_REF: f3e29a2401cf1242b4e2eaf2b89ef2dd2fcacbaa
       DATA_SEED_REPOSITORY: ${{ github.repository }}
     steps:
@@ -132,6 +134,7 @@ jobs:
         run: |
           revision="$DEVICE_REF"
           if [ "$DEFCONFIG" = muyu-logo_defconfig ]; then revision="$LOGO_DEVICE_REF"; fi
+          if [ "$DEFCONFIG" = muyu-gpu_defconfig ]; then revision="$GPU_DEVICE_REF"; fi
           printf 'revision=%s\n' "$revision" >> "$GITHUB_OUTPUT"
           printf 'SELECTED_DEVICE_REF=%s\n' "$revision" >> "$GITHUB_ENV"
 
@@ -151,6 +154,12 @@ jobs:
       - name: Test Muyu Logo diagnostic stack decoding
         if: inputs.defconfig == 'muyu-logo_defconfig'
         run: python3 device/scripts/test-muyu-ui-trace.py
+
+      - name: Check the Muyu GPU port inputs
+        if: inputs.defconfig == 'muyu-gpu_defconfig'
+        run: |
+          python3 device/scripts/check-muyu-gmu-port.py
+          python3 device/scripts/check-gpu-power-host.py --cc clang
 
       - name: Check the inputs
         id: check
@@ -233,6 +242,16 @@ jobs:
             [ "$HAS_PASSPHRASE" = true ] || fail "The display export needs the MUYU_DATA_SEED_PASSPHRASE secret"
             python3 device/scripts/select-muyu-logo-board.py device/board.toml
           fi
+          if [ "$DEFCONFIG" = muyu-gpu_defconfig ]; then
+            [ "$STEPS" = kernel ] || fail "The GPU bring-up configuration builds a kernel only"
+            [ -z "$UNIXNU_IPSW" ] || fail "Use the pinned 24A446 IPSW for the GPU configuration"
+            [ "$HAS_PASSPHRASE" = true ] || fail "The GPU kernel export needs the MUYU_DATA_SEED_PASSPHRASE secret"
+            # GPU first, display second: build-muyu-gop-legacy-27.py compiles GpuPowerProbe.cpp against
+            # build/sheng-gmu and build/adreno740/include, so those archives must run before it.
+            # --no-accelerator: no 24A446 IOAccelerator base ABI fixture yet (docs/GPU-UKE-PORT.md 3.1).
+            python3 device/scripts/select-muyu-gpu-board.py --no-accelerator device/board.toml
+            python3 device/scripts/select-muyu-logo-board.py device/board.toml
+          fi
           python3 - <<'PY'
           import os, sys
           sys.path.insert(0, 'scripts')
@@ -253,12 +272,12 @@ jobs:
           PY
 
       - name: Resolve host tools for the Muyu Logo kernel
-        if: inputs.defconfig == 'muyu-logo_defconfig' && inputs.steps == 'kernel'
+        if: (inputs.defconfig == 'muyu-logo_defconfig' || inputs.defconfig == 'muyu-gpu_defconfig') && inputs.steps == 'kernel'
         timeout-minutes: 10
         run: bash device/scripts/setup-muyu-logo-host-tools.sh
 
       - name: Install host tools
-        if: inputs.defconfig != 'muyu-logo_defconfig' || inputs.steps != 'kernel'
+        if: (inputs.defconfig != 'muyu-logo_defconfig' && inputs.defconfig != 'muyu-gpu_defconfig') || inputs.steps != 'kernel'
         run: |
           # cmake and ninja come with the image. Homebrew LLVM is keg-only and stays off PATH: the driver finds it for
           # the archive builders, and everything else uses Xcode's clang. LLD is a separate formula since LLVM 23;
@@ -270,7 +289,7 @@ jobs:
           fi
 
       - name: Check the Muyu root partition parser
-        if: inputs.defconfig == 'muyu-logo_defconfig'
+        if: inputs.defconfig == 'muyu-logo_defconfig' || inputs.defconfig == 'muyu-gpu_defconfig'
         run: |
           python3 device/scripts/gen-muyu-owner-identity.py --check
           python3 device/drivers/ShengUfs/tests/check_root_path_host.py \
@@ -324,7 +343,7 @@ jobs:
           python3 --version
           missing=0
           tools=(git make clang cmake ninja unifdef xcodebuild openssl)
-          if [ "$DEFCONFIG" = muyu-logo_defconfig ] && [ "$STEPS" = kernel ]; then
+          if [ "$DEFCONFIG" = muyu-logo_defconfig ] || [ "$DEFCONFIG" = muyu-gpu_defconfig ] && [ "$STEPS" = kernel ]; then
             test -x "$MUYU_LLVM_OBJCOPY"
             tools+=(llvm-objcopy)
           else
@@ -433,7 +452,7 @@ jobs:
             "$RUNNER_TEMP/trustcache" | shasum -a 256 -c -
 
       - name: Check out the pinned 24A446 GopFramebuffer
-        if: inputs.defconfig == 'muyu-logo_defconfig'
+        if: inputs.defconfig == 'muyu-logo_defconfig' || inputs.defconfig == 'muyu-gpu_defconfig'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: UniXNU/GopFramebuffer
@@ -442,7 +461,7 @@ jobs:
           persist-credentials: false
 
       - name: Verify the original display ABI
-        if: inputs.defconfig == 'muyu-logo_defconfig'
+        if: inputs.defconfig == 'muyu-logo_defconfig' || inputs.defconfig == 'muyu-gpu_defconfig'
         run: |
           [ "$(git -C pinned-gop-framebuffer rev-parse HEAD)" = "$GOP_REF" ]
           kernelcache=$(python3 - <<'PY'
@@ -464,7 +483,7 @@ jobs:
           printf 'UNIXNU_KERNELCACHE=%s\n' "$kernelcache" >> "$GITHUB_ENV"
 
       - name: Verify 24A446 touch build inputs
-        if: inputs.defconfig == 'muyu-logo_defconfig'
+        if: inputs.defconfig == 'muyu-logo_defconfig' || inputs.defconfig == 'muyu-gpu_defconfig'
         run: |
           fw=device/.cache/firmware/novatek/novatek_nt36532_n81a_fw_csot.bin
           python3 device/scripts/muyu_touch27_input.py "$fw"
@@ -490,14 +509,14 @@ jobs:
           # the full block tables are generated with the userdata image.
           XNU_SOURCE_STORAGE_TABLES: userdata
         run: |
-          if [ "$DEFCONFIG" = muyu-logo_defconfig ]; then
+          if [ "$DEFCONFIG" = muyu-logo_defconfig ] || [ "$DEFCONFIG" = muyu-gpu_defconfig ]; then
             ./unixnu build --local-module "driver:GopFramebuffer=$GITHUB_WORKSPACE/pinned-gop-framebuffer" kernel
           else
             ./unixnu build kernel
           fi
 
       - name: Verify the linked Muyu display kernel
-        if: inputs.defconfig == 'muyu-logo_defconfig'
+        if: inputs.defconfig == 'muyu-logo_defconfig' || inputs.defconfig == 'muyu-gpu_defconfig'
         env:
           WORK: ${{ steps.check.outputs.work }}
         run: |
@@ -598,7 +617,7 @@ jobs:
 
       - name: Export the Apple-derived outputs
         id: export
-        if: success() && (contains(inputs.steps, 'payload') || inputs.defconfig == 'muyu-logo_defconfig')
+        if: success() && (contains(inputs.steps, 'payload') || inputs.defconfig == 'muyu-logo_defconfig' || inputs.defconfig == 'muyu-gpu_defconfig')
         env:
           WORK: ${{ steps.check.outputs.work }}
           EXPORT_PASSPHRASE: ${{ secrets.MUYU_DATA_SEED_PASSPHRASE }}
@@ -608,7 +627,7 @@ jobs:
           export_dir="$RUNNER_TEMP/m5-outputs"
           mkdir -p "$export_dir"
           # Keep the export to build outputs only. The source tree and IPSW stay on the runner.
-          if [ "$DEFCONFIG" = muyu-logo_defconfig ]; then
+          if [ "$DEFCONFIG" = muyu-logo_defconfig ] || [ "$DEFCONFIG" = muyu-gpu_defconfig ]; then
             tar -czf "$RUNNER_TEMP/m5-outputs.tar.gz" -C "$WORK" \
               kernel/kernel.macho kernel/kernel.json kernel/muyu-logo-verification.json kernel/gop-build-report.json
           else

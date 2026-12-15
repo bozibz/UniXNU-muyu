@@ -124,9 +124,9 @@ PASS: 16 gated-sequence cases over a software register peer (mode gating, single
    - `build-native-adreno-kits.py`（uke 版）与 `build-adreno740-accelerator.py` 已在 `abde574` 落地。
    - 仍缺：`scripts/data/ioaccelerator-base-abi-24A446.json`（uke 只带 `26C5035r` 那份）。
      `build-adreno740-accelerator.py` 在 24A446 上会去找 `scripts/data/ioaccelerator-base-abi-24A446.json`，
-     找不到就调 `scripts/audit-target-accelerator-base.py` 现场审计 24A446 kernelcache——**要么在 CI 里
-     让它跑一次并把产物提交回仓库，要么先在 GPU 首轮构建里把 `build-adreno740-accelerator.py` 从 archives 去掉**
-     （只验证 `prepare → component:Adreno740 → kits → 内核链接`）。
+     找不到就调 `scripts/audit-target-accelerator-base.py` 现场审计 24A446 kernelcache。首轮 GPU 构建
+     **用 `--no-accelerator` 跳过它**（只验证 `prepare → component:Adreno740 → kits → 显示 archive/探针 → 内核链接`）；
+     要开 accelerator 时在 macOS runner 上跑一次 `audit-target-accelerator-base.py` 把 json 提交回仓库。
 2. **`GpuPowerProbe`（已落地）**：已换成 uke 的 2243 行探针（`gpu-power` / `gpu-metal` / `gpu-coherent` /
    `gpu-owned-coherent` / `gpu-zap` / `gpu-wc` / `gpu-walk` / `gpu-selftest` 等），`GpuPowerBoard.h` /
    `GpuPowerBoardTests.c` 换成 cliffs 偏移，新增 `GpuDcvsOpps.h`，`ShengGmuVotes.c` 换成 uke 版
@@ -146,10 +146,21 @@ PASS: 16 gated-sequence cases over a software register peer (mode gating, single
 6. **Metal addon**：`build-gpu-addon-blob.py` 打包的是 owner 自建的 `NativeAdrenoMetal.bundle`
    （turnip + metal 插件），公共 runner 产不出来，需要在能构建它的机器上产出后随 payload 走
    `gpu-addon=1` + owner trust cache。
-7. **CI 构建 + 上机**：本机没有 macOS/Xcode，也没有可用的 GitHub 凭据（`D:\muyu-build\.gh-token` 已过期），
-   以上都还没有经过一次真实编译。下一步是先让 `muyu-gpu_defconfig` 在 macOS runner 上编过
-   （先关掉 accelerator/Metal，只验证 `prepare-muyu-gmu.py → component:Adreno740 → kits → 内核链接`），
-   再按 uke 的阶段顺序上机：GMU 冷启动 → GX 上电（muyu 17 线卡在这里）→ SMMU/CP/ring → 已知图像 → Metal。
+7. **CI 构建 + 上机（workflow 已接线，待推送触发）**：`.github/workflows/muyu-macos.yml` 已支持
+   `defconfig=muyu-gpu_defconfig` + `steps=kernel`：
+   - 新增 `GPU_DEVICE_REF`（当前固定到 `3f427b516a3f10d94d364596ef346a1164c3d404`，即 GPU 探针落地提交），
+     `Select the pinned device revision` 在 `muyu-gpu_defconfig` 时选它；
+   - `Check the inputs` 里先跑 `select-muyu-gpu-board.py --no-accelerator device/board.toml`，再跑
+     `select-muyu-logo-board.py device/board.toml`（顺序见 §3.1），并要求 `steps=kernel`、不传 `ipsw_url`、
+     有 `MUYU_DATA_SEED_PASSPHRASE`；
+   - 新增步骤 `Check the Muyu GPU port inputs`：跑 `device/scripts/check-muyu-gmu-port.py` 和
+     `device/scripts/check-gpu-power-host.py --cc clang`；
+   - 原 `muyu-logo_defconfig` 专属的步骤（GopFramebuffer 本地模块、显示 ABI 校验、触摸输入校验、
+     `--local-module driver:GopFramebuffer=…` 构建、链接后验证、加密导出）全部对 `muyu-gpu_defconfig` 同样生效。
+   本机没有 macOS/Xcode，GitHub token（`D:\muyu-build\.gh-token`）已过期，以上**还没有经过一次真实编译**。
+   需要把 `muyu-gpu` 分支（含 `GPU_DEVICE_REF` 指向的提交和本 workflow 改动）推到
+   `Echo76945/UniXNU-muyu`，然后手动触发 `Muyu macOS build`：`defconfig=muyu-gpu_defconfig`、`steps=kernel`。
+   编过之后再按 uke 的阶段顺序上机：GMU 冷启动 → GX 上电（muyu 17 线卡在这里）→ SMMU/CP/ring → 已知图像 → Metal。
 
 ## 4. 风险
 

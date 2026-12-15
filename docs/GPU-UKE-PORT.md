@@ -149,8 +149,20 @@ PASS: 16 gated-sequence cases over a software register peer (mode gating, single
    DarwinBoot 窗口占用的还是 UEFI `GMU Pool` 预留（见下一条），否则内核 VM 之后可能把 `0xc8000000..`
    分配出去。muyu 的 payload 目前没有用 `owned_memory_outside_ranges`/`owned_memory_outside_reserved`
    （uke 用 `owned_memory_outside_reserved` 显式保 `0xc8000000:0x02000000`），要不要跟进等 UEFI 侧定了再说。
-4. **UEFI `GMU Pool`**：Mu-Silicium 的 `muyuPkg` 内存表要划同一块并不分配。UEFI 源码不在本仓库，
-   要在 Mu-Silicium 侧改。
+4. **UEFI `GMU Pool`（源码已改，镜像待重建）**：Mu-Silicium 源码不在本仓库，但在本机
+   `D:\muyu-build\uefi-sheng`（`Platforms/Xiaomi/muyuPkg`）。已在
+   `Platforms/Xiaomi/muyuPkg/Library/MemoryMapLib/MemoryMapLib.c` 的 `DXE_Heap` 之后加了 uke 同款条目：
+   `{"GMU Pool", 0xC8000000, 0x02000000, AddMem, SYS_MEM, SYS_MEM_CAP, Reserv, WRITE_BACK_XN}`（备份
+   `MemoryMapLib.c.bak-pre-gmu`，补丁存 `docs/uefi-muyu-gmu-pool.patch`）。
+   - 为什么这样就够：muyu payload 没有 `/chosen/darwinboot-memory-excluded`，DarwinBoot 把窗口当成
+     **单段 free memory**，任何 `Reserv` 条目都会把 free run 截断，窗口不会把 `0xc8000000..` 分给 XNU。
+   - **本机重建失败**：`DeviceBuild.py` 走 `ClangToolChain`，没有 VS 时要求 `CLANG_BIN` 指向同时有
+     `clang.exe` / `lld-link.exe` / `mingw32-make.exe` 的 mingw32 工具链（之前那次成功构建的日志里是
+     `mingw32-make`）；本机只有 `mingw32-make.exe`，没有 `lld-link.exe`。所以 `Mu-muyu.img` 仍是旧镜像
+     （sha256 `CB5AB436…`，旧镜像备份为 `Mu-muyu.pre-gmu.img`；失败的构建覆盖了 `Build/BUILDLOG_muyuPkg.txt`）。
+     需要在有该工具链的机器上执行 `python Platforms/Xiaomi/muyuPkg/DeviceBuild.py TARGET=DEBUG
+     ENABLE_SECUREBOOT=0 FD_BASE=0xa7100000 FD_SIZE=0x300000 FD_BLOCKS=0x300 DEVICE_MODEL=0`（或
+     `python build_uefi.py -d muyu`），再用 `mkbootimg.py` 产出新的 `Mu-muyu.img` 并刷入。
 5. **boot-args**：uke 用 `gpu-power=9`, `gpu-metal=1`, `gpu-dcvs=1`, `gpu-preempt=2`, `fb-gpu=1`, `gpu-addon=1`。
    muyu 的 `board.toml [payload] kernel_args` 有 ~1000 字节上限，加之前先数字节；`fb-gpu=1` 依赖
    `build-macos27-legacy-display.py` 的 27 线显示后端，而那份脚本现在**硬性要求 `26C5035r`**

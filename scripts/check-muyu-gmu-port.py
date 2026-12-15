@@ -127,7 +127,8 @@ def main():
     check("default board.toml selects no GPU component or archive",
           "Adreno740" not in default_board["components"]["include"]
           and not any(e.startswith("component:Adreno740") or "adreno" in e or "gmu" in e
-                      for e in default_board["kernel"]["archives"]))
+                      for e in default_board["kernel"]["archives"])
+          and "gmu-memory" not in default_board.get("adt", {}).get("chosen", {}))
 
     selector = ROOT / "scripts/select-muyu-gpu-board.py"
     with tempfile.TemporaryDirectory(prefix="muyu-board-") as tmp:
@@ -144,8 +145,10 @@ def main():
             anchor = archives.index("build-fileset-release-reference.py --tree . --lto")
             ok = (include[-2:] == ["Adreno740", "AdrenoMetal"]
                   and archives[anchor - 4:anchor] == want_archives
-                  and archives[anchor] == "build-fileset-release-reference.py --tree . --lto")
-        check("select-muyu-gpu-board.py adds Adreno740/AdrenoMetal and the 4 archives before the release reference",
+                  and archives[anchor] == "build-fileset-release-reference.py --tree . --lto"
+                  and picked["adt"]["chosen"]["gmu-memory"]["bytes"]["reg"]
+                  == "000000c8000000000000000200000000")
+        check("select-muyu-gpu-board.py adds Adreno740/AdrenoMetal, the 4 archives and /chosen/gmu-memory (0xc8000000/32 MiB)",
               ok, r1.stderr[-400:])
         r2 = subprocess.run([sys.executable, str(selector), str(board)], capture_output=True, text=True)
         check("select-muyu-gpu-board.py refuses a second application",

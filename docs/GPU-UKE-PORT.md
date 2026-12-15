@@ -43,7 +43,7 @@ OPP / 固件 / DTB 事实喂给它、再把构建链接上。
 | `scripts/build-adreno740-accelerator.py` | uke 的 `AGXAccelerator` 分阶段构建脚本，原样拷入（已按 `UNIXNU_IPSW_BUILD` 区分 24A446 的 `IOAcceleratorES` 路径；`scripts/data/ioaccelerator-base-abi-24A446.json` 仍需在 CI 里用 `audit-target-accelerator-base.py` 生成） |
 | `scripts/build-native-adreno-kits.py` | 替换为 uke 版本（`kits/muyu`、`build/sheng-gmu/*.h`、`scripts/data/muyu-gmu-inputs.json`、`.cache/firmware/muyu-gpu`、哨兵 `MUYUFW_*`），把 GMU/SMMU/PM4 kit 与三块固件并入 `build/adreno740/libAdreno740.a` |
 | `scripts/make-muyu-adt.py` | 新增可选参数 `--gmu-pool base:bytes`：给出时才在 `/chosen` 下发 `gmu-memory` 节点（默认不输出，现有构建的内存图不变） |
-| `scripts/select-muyu-gpu-board.py` | CI 一次性 checkout 的 GPU 选择器：追加 `Adreno740`/`AdrenoMetal` 与 4 条 archives，重复应用拒绝；`--no-accelerator` 去掉 `build-adreno740-accelerator.py` |
+| `scripts/select-muyu-gpu-board.py` | CI 一次性 checkout 的 GPU 选择器：追加 `Adreno740`/`AdrenoMetal`、4 条 archives 和 `[adt.chosen.gmu-memory.bytes]`（`/chosen/gmu-memory`，取自 `[gpu] gmu_pool_*`），重复应用拒绝；`--no-accelerator` 去掉 `build-adreno740-accelerator.py` |
 | `package/GpuPowerProbe.cpp` | 换成 uke 的完整 GPU 探针（2243 行）：`gpu-power=<n>`/`sheng-gpu-power=<n>`（含 `sheng-gpu-zap`、`gpu-zap`、`gpu-wc`、`gpu-walk`、`gpu-coherent`、`gpu-owned-coherent`、`gpu-metal`、`gpu-selftest` 等），从 GCC/GPUCC 上电一路到 GMU 冷启动、GX 上电、GPU SMMU/CP 初始化、ZAP、自检和 Metal accelerator 发布；还定义 `native_gpu_dcvs[15]`、`native_gpu_idle()`、`native_gpu_revote_now()` |
 | `package/GpuPowerBoard.h` / `GpuPowerBoardTests.c` | 换成 uke 的 cliffs 偏移版（muyu 原来的是 SM8550 偏移：`GPB_CC_CX_GDSCR 0x9108` 等，只有旧的 sheng 探针在用）；host 测试 5 + 16 例通过 |
 | `package/GpuDcvsOpps.h` | 新增：uke 的 DCVS OPP 表（校验 GMU 下发的 0/递增 OPP 表，拒绝畸形表） |
@@ -111,6 +111,7 @@ PASS: 16 gated-sequence cases over a software register peer (mode gating, single
    - `[components] include` 追加 `"Adreno740"`, `"AdrenoMetal"`（`AdrenoPM4` / `AdrenoFirmware` / `ArmSmmu4K` /
      `Sm8550Platform` 随 `Adreno740` 的 dependencies 自动带入；`GopFramebuffer` 仍由 logo 构建自己的选择器负责，
      不与本选择器重复）；
+   - 追加 `[adt.chosen.gmu-memory.bytes]`（见下面第 3 条）；
    - `[kernel] archives` 在 `build-fileset-release-reference.py --tree . --lto` 之前依次插入
      `"prepare-muyu-gmu.py"`, `"component:Adreno740"`, `"build-native-adreno-kits.py"`,
      `"build-adreno740-accelerator.py"`。后三个脚本在 `XNU_NATIVE_ADRENO!=1` 时是 no-op，只有
@@ -134,9 +135,20 @@ PASS: 16 gated-sequence cases over a software register peer (mode gating, single
    archive（`build-muyu-gop-legacy-27.py`），并由 `LegacyDisplayProbe27.cpp` 通过 weak_import 调用
    `sheng_gpu_power_probe()`；17 线专属引用由构建脚本生成的 weak 定义兜底。muyu 的
    `MuyuGpuPowerProbe.cpp`（`muyu-gpu-power`，17 线）原样保留，不冲突。**还没编译过**。
-3. **ADT `gmu-memory` 节点**：`scripts/make-muyu-adt.py --gmu-pool 0xc8000000:0x2000000` 已支持（默认关闭，
-   现有构建不变）；CI 里把 `--gmu-pool` 传给 payload 步骤即可。否则驱动 `adopt` 不到池，会退回
-   `kmem_alloc_contig` 并在 userland 起来后 OOM（uke `docs/GPU-PORT.md` mode 4 的教训）。
+3. **ADT `gmu-memory` 节点（24A446 已接，17 线另说）**：24A446 的 `board.toml` 是 `schema_version = 2`，ADT 由
+   固定版 UniXNU（`2c0b7ad`）的 `scripts/unixnu/devicetree.py` 从 `[adt.*]` 生成，**不走 `make-muyu-adt.py`**
+   （后者是 17 线 schema 1 的路径，它的 `--gmu-pool` 只对 17 线有效）。查过固定版 `devicetree.py`：
+   - 顶层 `[adt.gmu-memory.bytes]`（uke `board.toml` 的写法）不在它的白名单
+     `('defaults', 'options', 'product', 'buttons')` 里，会被**静默丢弃**；
+   - `[adt.chosen.*]` 的子节点是开放式的，任何非属性类型的键都会变成 `/chosen/<name>` 子节点。
+
+   所以 GPU 选择器现在追加 `[adt.chosen.gmu-memory.bytes] reg = "000000c8000000000000000200000000"`
+   （`board.toml [gpu] gmu_pool_base/gmu_pool_bytes` 的小端 `<QQ>`），生成的 ADT 里有 `/chosen/gmu-memory`。
+   注意：当前驱动/探针**不读这个节点**（池地址走 `ShengGmuSource.h` 的 `SHENG_GMU_POOL_BASE/BYTES` 宏，
+   探针的冷启动用 `kColdPhys` 硬编码窗口），这个节点只是与 `[gpu]`、UEFI 表保持一致；真正决定池子不被
+   DarwinBoot 窗口占用的还是 UEFI `GMU Pool` 预留（见下一条），否则内核 VM 之后可能把 `0xc8000000..`
+   分配出去。muyu 的 payload 目前没有用 `owned_memory_outside_ranges`/`owned_memory_outside_reserved`
+   （uke 用 `owned_memory_outside_reserved` 显式保 `0xc8000000:0x02000000`），要不要跟进等 UEFI 侧定了再说。
 4. **UEFI `GMU Pool`**：Mu-Silicium 的 `muyuPkg` 内存表要划同一块并不分配。UEFI 源码不在本仓库，
    要在 Mu-Silicium 侧改。
 5. **boot-args**：uke 用 `gpu-power=9`, `gpu-metal=1`, `gpu-dcvs=1`, `gpu-preempt=2`, `fb-gpu=1`, `gpu-addon=1`。

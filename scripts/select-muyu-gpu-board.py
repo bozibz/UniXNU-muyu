@@ -9,13 +9,16 @@ select-muyu-logo-board.py:
     python3 device/scripts/select-muyu-gpu-board.py device/board.toml
 
 It adds to [components] include:  Adreno740, AdrenoMetal
-and inserts into [kernel] archives, in this order, before build-fileset-release-reference.py:
+inserts into [kernel] archives, in this order, before build-fileset-release-reference.py:
 
     prepare-muyu-gmu.py            build/sheng-gmu/{ShengGmuSource,ShengGmuVotesSource,
                                    ShengGmuCommandDbSource}.h from scripts/data/muyu-gmu-inputs.json
     component:Adreno740            build-arm-driver.py Adreno740 -> build/adreno740/libAdreno740.a
     build-native-adreno-kits.py    appends the GMU/SMMU/PM4 kit objects and the firmware slots
     build-adreno740-accelerator.py stages AGXAccelerator (needs scripts/data/ioaccelerator-base-abi-24A446.json)
+
+and appends [adt.chosen.gmu-memory.bytes] reg = "<base><size>" (little-endian u64 pair from
+board.toml [gpu] gmu_pool_base/gmu_pool_bytes) so the generated 24A446 ADT carries /chosen/gmu-memory.
 
 `--no-accelerator` omits the last entry: the 24A446 IOAccelerator base ABI fixture is not recorded
 in this tree yet, so build-adreno740-accelerator.py would try to audit a kernelcache on the runner
@@ -41,6 +44,7 @@ Idempotence is refused on purpose: a board that already lists Adreno740 or one o
 raises, so a double application cannot silently reorder the archive plan.
 """
 import argparse
+import struct
 from pathlib import Path
 import re
 import tomllib
@@ -69,6 +73,18 @@ def select(text, accelerator=True):
         raise ValueError('board.toml [kernel] archives has no fileset release reference anchor')
     if any(entry.startswith('component:Adreno740') for entry in archives):
         raise ValueError('component:Adreno740 is already in [kernel] archives')
+    chosen = original.get('adt', {}).get('chosen', {})
+    if 'gmu-memory' in chosen:
+        raise ValueError('GPU stack must be selected exactly once (adt.chosen.gmu-memory exists)')
+    gpu = original.get('gpu', {})
+    pool_base = int(str(gpu.get('gmu_pool_base', '0xc8000000')), 0)
+    pool_bytes = int(str(gpu.get('gmu_pool_bytes', '0x2000000')), 0)
+    if pool_base % 0x1000 or pool_bytes % 0x1000 or pool_bytes < 0x1a20000:
+        raise ValueError('gmu_pool_base/gmu_pool_bytes must be page aligned and hold the 0x1412000 payload plus 22 MiB')
+    # /chosen/gmu-memory (reg = <base size>): the pinned UniXNU devicetree.py emits open-ended
+    # [adt.chosen.*] children, while top-level [adt.gmu-memory.*] (uke's board.toml shape) is not
+    # in its whitelist and would be dropped silently.
+    pool_reg = struct.pack('<QQ', pool_base, pool_bytes).hex()
 
     def replace_one(pattern, replacement, data):
         result, count = re.subn(pattern, replacement, data, flags=re.M)
@@ -81,6 +97,12 @@ def select(text, accelerator=True):
     block = ''.join(f'  "{entry}",\n' for entry in entries)
     text = replace_one(r'^(\s*)"build-fileset-release-reference\.py --tree \. --lto",$',
                        block + r'\1"' + ANCHOR + '",', text)
+    if not text.endswith('\n'):
+        text += '\n'
+    text += ('\n# GPU bring-up: reserved GMU/GPU payload pool (board.toml [gpu] gmu_pool_base/gmu_pool_bytes;\n'
+             '# must match the UEFI "GMU Pool" memory-map entry and the ShengGmuSource.h pool macros).\n'
+             '[adt.chosen.gmu-memory.bytes]\n'
+             f'reg = "{pool_reg}"\n')
 
     variant = tomllib.loads(text)
     expected = original
@@ -88,6 +110,7 @@ def select(text, accelerator=True):
     kernel = expected['kernel']
     at = kernel['archives'].index(ANCHOR)
     kernel['archives'][at:at] = list(entries)
+    expected.setdefault('adt', {}).setdefault('chosen', {})['gmu-memory'] = {'bytes': {'reg': pool_reg}}
     if variant != expected:
         raise ValueError('The GPU plan did not round-trip through board.toml')
     return text

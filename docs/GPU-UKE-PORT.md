@@ -172,7 +172,7 @@ PASS: 16 gated-sequence cases over a software register peer (mode gating, single
    `gpu-addon=1` + owner trust cache。
 7. **CI 构建 + 上机（workflow 已接线，待推送触发）**：`.github/workflows/muyu-macos.yml` 已支持
    `defconfig=muyu-gpu_defconfig` + `steps=kernel`：
-   - 新增 `GPU_DEVICE_REF`（当前固定到 `3f427b516a3f10d94d364596ef346a1164c3d404`，即 GPU 探针落地提交），
+   - 新增 `GPU_DEVICE_REF`（当前固定到 `256a724f7b9f6b58fd62b160aa691d56200ae70a`，含探针落地、`/chosen/gmu-memory` 选择器和 43 项检查），
      `Select the pinned device revision` 在 `muyu-gpu_defconfig` 时选它；
    - `Check the inputs` 里先跑 `select-muyu-gpu-board.py --no-accelerator device/board.toml`，再跑
      `select-muyu-logo-board.py device/board.toml`（顺序见 §3.1），并要求 `steps=kernel`、不传 `ipsw_url`、

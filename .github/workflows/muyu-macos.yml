@@ -118,7 +118,7 @@ jobs:
       DEVICE_REF: cdab482a3e4906f6e3e13d092000c7b8f14402f6
       LOGO_DEVICE_REF: 5068a49899d901b00728ced688a55a67b8c9f49b
       # muyu-gpu_defconfig: muyu-logo_defconfig + CONFIG_XNU_NATIVE_ADRENO (the GPU branch commit).
-      GPU_DEVICE_REF: 3f427b516a3f10d94d364596ef346a1164c3d404
+      GPU_DEVICE_REF: 256a724f7b9f6b58fd62b160aa691d56200ae70a
       GOP_REF: f3e29a2401cf1242b4e2eaf2b89ef2dd2fcacbaa
       DATA_SEED_REPOSITORY: ${{ github.repository }}
     steps:

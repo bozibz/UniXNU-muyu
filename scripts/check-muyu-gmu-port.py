@@ -18,9 +18,12 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 FAILS = []
+TOTAL = 0
 
 
 def check(name, ok, detail=""):
+    global TOTAL
+    TOTAL += 1
     print("%-4s %s%s" % ("PASS" if ok else "FAIL", name, (" — " + detail) if detail and not ok else ""))
     if not ok:
         FAILS.append(name)
@@ -115,11 +118,52 @@ def main():
         check("make-muyu-adt.py --gmu-pool adds /chosen/gmu-memory only when asked", ok,
               (r1.stderr + r2.stderr)[-300:])
 
+    # board selection: the default board.toml carries no GPU wiring (existing defconfigs keep building);
+    # select-muyu-gpu-board.py injects components + archives in order and refuses a second application.
+    import shutil
+    import tomllib
+
+    default_board = tomllib.loads((ROOT / "board.toml").read_text(encoding="utf-8"))
+    check("default board.toml selects no GPU component or archive",
+          "Adreno740" not in default_board["components"]["include"]
+          and not any(e.startswith("component:Adreno740") or "adreno" in e or "gmu" in e
+                      for e in default_board["kernel"]["archives"]))
+
+    selector = ROOT / "scripts/select-muyu-gpu-board.py"
+    with tempfile.TemporaryDirectory(prefix="muyu-board-") as tmp:
+        board = Path(tmp) / "board.toml"
+        shutil.copyfile(ROOT / "board.toml", board)
+        r1 = subprocess.run([sys.executable, str(selector), str(board)], capture_output=True, text=True)
+        ok = r1.returncode == 0
+        if ok:
+            picked = tomllib.loads(board.read_text(encoding="utf-8"))
+            include = picked["components"]["include"]
+            archives = picked["kernel"]["archives"]
+            want_archives = ["prepare-muyu-gmu.py", "component:Adreno740",
+                             "build-native-adreno-kits.py", "build-adreno740-accelerator.py"]
+            anchor = archives.index("build-fileset-release-reference.py --tree . --lto")
+            ok = (include[-2:] == ["Adreno740", "AdrenoMetal"]
+                  and archives[anchor - 4:anchor] == want_archives
+                  and archives[anchor] == "build-fileset-release-reference.py --tree . --lto")
+        check("select-muyu-gpu-board.py adds Adreno740/AdrenoMetal and the 4 archives before the release reference",
+              ok, r1.stderr[-400:])
+        r2 = subprocess.run([sys.executable, str(selector), str(board)], capture_output=True, text=True)
+        check("select-muyu-gpu-board.py refuses a second application",
+              r2.returncode != 0 and "exactly once" in r2.stderr)
+
+    # the device copy of build-arm-driver.py must feed the archive the kits script and the kernel link expect
+    arm_driver = (ROOT / "scripts/build-arm-driver.py").read_text(encoding="utf-8")
+    check("build-arm-driver.py Adreno740 writes build/adreno740 (kits script + XNU ADRENO_ARCHIVE path)",
+          "'Adreno740':'adreno740'" in arm_driver)
+    check("build-arm-driver.py Adreno740 includes kits/muyu and build/sheng-gmu",
+          "str(ROOT / 'kits/muyu')" in arm_driver and "str(ROOT / 'build/sheng-gmu')" in arm_driver
+          and "kits/braveark" not in arm_driver.split("if component == 'Adreno740':", 1)[-1].split("\n#", 1)[0])
+
     print()
     if FAILS:
         print("FAILED: %d check(s): %s" % (len(FAILS), ", ".join(FAILS)))
         raise SystemExit(1)
-    print("PASS: %d checks" % 27)
+    print("PASS: %d checks" % TOTAL)
 
 
 if __name__ == "__main__":

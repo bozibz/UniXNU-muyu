@@ -43,6 +43,8 @@ OPP / 固件 / DTB 事实喂给它、再把构建链接上。
 | `scripts/build-adreno740-accelerator.py` | uke 的 `AGXAccelerator` 分阶段构建脚本，原样拷入（已按 `UNIXNU_IPSW_BUILD` 区分 24A446 的 `IOAcceleratorES` 路径；`scripts/data/ioaccelerator-base-abi-24A446.json` 仍需在 CI 里用 `audit-target-accelerator-base.py` 生成） |
 | `scripts/build-native-adreno-kits.py` | 替换为 uke 版本（`kits/muyu`、`build/sheng-gmu/*.h`、`scripts/data/muyu-gmu-inputs.json`、`.cache/firmware/muyu-gpu`、哨兵 `MUYUFW_*`），把 GMU/SMMU/PM4 kit 与三块固件并入 `build/adreno740/libAdreno740.a` |
 | `scripts/make-muyu-adt.py` | 新增可选参数 `--gmu-pool base:bytes`：给出时才在 `/chosen` 下发 `gmu-memory` 节点（默认不输出，现有构建的内存图不变） |
+| `scripts/select-muyu-gpu-board.py` | CI 一次性 checkout 的 GPU 选择器：追加 `Adreno740`/`AdrenoMetal` 与 4 条 archives，重复应用拒绝 |
+| `scripts/build-arm-driver.py` | `Adreno740` 分支改输出 `build/adreno740`、include `kits/muyu` + `build/adreno740/include` |
 | `docs/GPU-UKE-PORT.md` | 本文 |
 
 ### 2.1 生成的头文件相对 17 线老脚本多出来的东西
@@ -68,7 +70,7 @@ python scripts/derive-muyu-gmu-inputs.py --dtb <muyu dtb_3.dtb> ... \
 PASS: wrote scripts/data/muyu-gmu-inputs.json (11 GPU OPPs + off, 7 bandwidths, 19 RSC writes, 37 defines)
 
 python scripts/check-muyu-gmu-port.py
-PASS: 27 checks
+PASS: 33 checks
 ```
 
 `muyu-gmu-inputs.json` 里 `provenance.hardware_registers_observed = false`、`report.hardware_ready = false`：
@@ -76,21 +78,34 @@ PASS: 27 checks
 
 ## 3. 还没接的线（按依赖顺序）
 
-1. **`board.toml` 接线**（未改，避免动到当前能启动的 M6F 构建）。`muyu-gpu_defconfig` 要能出镜像，
-   还需要：
-   - `[components] include` 追加 `"Adreno740"`, `"AdrenoMetal"`, `"GopFramebuffer"`（core catalog 有这三个组件；
-     `AdrenoPM4` / `AdrenoFirmware` / `ArmSmmu4K` / `AirNir` 是 kits，随组件依赖带入）；
-   - `[kernel] archives` 在 `build-sheng-source-storage.py --policy-dir …` 之后、`build-fileset-release-reference.py`
-     之前插入：`"prepare-muyu-gmu.py"`, `"component:Adreno740"`, `"build-native-adreno-kits.py"`,
-     `"build-adreno740-accelerator.py"`。**注意**：`component:Adreno740` 和加速器脚本不读 `XNU_NATIVE_ADRENO`，
-     一旦写进 archives 就会对所有 defconfig 生效——要么确认 logo/userland 构建也能过，要么让
-     `build-arm-driver.py`/CI 只在 GPU 配置里带这几项。
-   - `build-native-adreno-kits.py` 目前还是 17 线探针版（`kits/braveark`、`build/native-adreno`）；
-     要换成 uke 的版本（`build/adreno740`、读 `build/sheng-gmu/*.h`、校验 4 个生成头）。
-   - `build-adreno740-accelerator.py` 从 uke 原样拷入即可；它已按 `UNIXNU_IPSW_BUILD` 区分
-     `24A446`（iPadOS 27，`IOAcceleratorES`，168 项 vtable）与 `26C5035r`（macOS 27.3）。但 uke 仓库只带了
-     `scripts/data/ioaccelerator-base-abi-26C5035r.json`，**`24A446` 的那份要由
-     `scripts/audit-target-accelerator-base.py` 在 CI（有 24A446 kernelcache）里生成**。
+1. **`board.toml` 接线：改用 CI 选择器，默认板面不动（2026-12-15 更新）**
+   直接把 GPU 条目写进 `board.toml` 会让每个 `CONFIG_XNU_BUILD_ARCHIVES=y` 的 defconfig 都跑
+   `component:Adreno740`（`build-arm-driver.py` 不读 `XNU_NATIVE_ADRENO`，缺 `build/sheng-gmu` 头就编不过）。
+   所以沿用仓库里 logo 构建的现成做法（`scripts/select-muyu-logo-board.py`），新增
+   **`scripts/select-muyu-gpu-board.py`**：在 CI 的一次性 checkout 里对 `device/board.toml` 打补丁，
+   默认 `board.toml` 保持零 GPU 条目（`check-muyu-gmu-port.py` 有断言）。
+   用法：`python3 device/scripts/select-muyu-gpu-board.py device/board.toml`（仅 `muyu-gpu_defconfig` 这类
+   `CONFIG_XNU_NATIVE_ADRENO=y` 的构建；重复应用会报错拒绝）。
+   选择器做的事：
+   - `[components] include` 追加 `"Adreno740"`, `"AdrenoMetal"`（`AdrenoPM4` / `AdrenoFirmware` / `ArmSmmu4K` /
+     `Sm8550Platform` 随 `Adreno740` 的 dependencies 自动带入；`GopFramebuffer` 仍由 logo 构建自己的选择器负责，
+     不与本选择器重复）；
+   - `[kernel] archives` 在 `build-fileset-release-reference.py --tree . --lto` 之前依次插入
+     `"prepare-muyu-gmu.py"`, `"component:Adreno740"`, `"build-native-adreno-kits.py"`,
+     `"build-adreno740-accelerator.py"`。后三个脚本在 `XNU_NATIVE_ADRENO!=1` 时是 no-op，只有
+     `component:Adreno740` 无条件执行，而它只在选择器打过补丁的构建里出现。
+   同批还修了两个设备侧脚本的错配（否则 GPU 构建一定失败）：
+   - `scripts/build-arm-driver.py` 的 `Adreno740` 分支输出目录 `build/native-adreno` → **`build/adreno740`**
+     （catalog 声明的 outputs、`build-native-adreno-kits.py` 追加对象的路径、`build-xnu-4k-baseline.sh` 里
+     `XNU_NATIVE_ADRENO=1` force_load 的 `ADRENO_ARCHIVE` 三处都是 `build/adreno740/libAdreno740.a`）；
+   - 同一分支的 include 从 `kits/braveark`（17 线名字）改为 **`kits/muyu`**，并补上
+     `build/adreno740/include`；`build/sheng-gmu` 原本就有。
+   - `build-native-adreno-kits.py`（uke 版）与 `build-adreno740-accelerator.py` 已在 `abde574` 落地。
+   - 仍缺：`scripts/data/ioaccelerator-base-abi-24A446.json`（uke 只带 `26C5035r` 那份）。
+     `build-adreno740-accelerator.py` 在 24A446 上会去找 `scripts/data/ioaccelerator-base-abi-24A446.json`，
+     找不到就调 `scripts/audit-target-accelerator-base.py` 现场审计 24A446 kernelcache——**要么在 CI 里
+     让它跑一次并把产物提交回仓库，要么先在 GPU 首轮构建里把 `build-adreno740-accelerator.py` 从 archives 去掉**
+     （只验证 `prepare → component:Adreno740 → kits → 内核链接`）。
 2. **`GpuPowerProbe`**：muyu 现在的是 17 线老版（只认 `sheng-gpu-power`、没有池 adopt、没有 `gpu-metal`）。
    uke 的新版（2243 行）多了 `gpu-power` / `gpu-metal` / `gpu-coherent` / `gpu-owned-coherent` / `gpu-pool` 等参数，
    且 `GpuPowerBoard.h` 是 cliffs 偏移（muyu 的 `GpuPowerBoard.h` 还是 SM8550 的）。移植时要一起换，

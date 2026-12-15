@@ -1,0 +1,122 @@
+# GPU：把 Xiaomi Pad 7（uke）的 GPU 栈移植到 muyu（2026-12-15）
+
+> 来源：`TongHuaQWQ/macOS-ForUke` @ `9cbd32b48f5f2458d6a80ffba621d95e08bbf91d`（uke，SM7675 / Adreno 732，
+> macOS 27.3，Native Metal 已上机）。目标：本仓库 `muyu`（SM8635 / Adreno 735，iPadOS 27.0.1 / 24A446）。
+> 本文只写**已经落地在 `muyu-gpu` 分支上的东西**和**还没接的线**；没有一项是上机验证过的。
+
+## 1. 为什么 uke 的 GPU 能直接拿来用
+
+| 项 | uke（参考） | muyu（本机） | 结论 |
+| --- | --- | --- | --- |
+| GPU | Adreno 732 | Adreno 735 | 同代 `qcom,adreno-gpu-gen7-11-0` |
+| `qcom,chipid` | `0x43030b00` | `0x43030b00` | **同一个 chip id**，驱动 profile 表直接命中 |
+| GMU 固件 chip id | `0x070b0000` | `0x070b0000` | 相同（CM3 镜像里的比较字面量） |
+| GPU/GMU/SMMU 窗口 | `0x3d00000+0x40000` / `0x3d68000+0x37000` / `0x3da0000+0x40000` | 同左（muyu 自己的 DTB 读出） | 相同 |
+| GMU PDC | `0xb280000+0x10000` | `0xb280000+0x10000` | 相同 |
+| GPUCC / GCC | `0x3d90000+0xa000` / `0x100000` | 同左（`qcom,cliffs-gpucc` / `qcom,cliffs-gcc`） | 相同（都是 cliffs） |
+| SID user/secure/gmu | 0 / 2 / 5 | 0 / 2 / 5 | 相同 |
+| AOP cmd-db | `0x81c60000+0x20000` | `0x81c60000+0x20000` | 相同 |
+| ZAP 预留 | `0x9899a000+0x2000` | `0x9899a000+0x2000` | 相同 |
+| GPU OPP | 9 档，950→255 MHz，initial 8 | **11 档，1100→255 MHz，initial 10** | **不同**：用 muyu 自己的 DT |
+| GMU OPP | 220 / 550 MHz | 220 / 550 MHz | 相同 |
+| SQE / GMU 固件 | `gen71100_{sqe.fw,gmu.bin}` | 逐字节相同 | 可直接用 |
+| ZAP 固件 | `12949928…` | **`463ba9b7…`** | **不同**：只用 muyu 自己的 |
+| 页大小 | 4K | 4K | 相同 |
+| SoC 层 | `UniXNU-sm7675-common` | 同一个（`feeds.toml` 已 pin `7f857a8`） | 相同 |
+
+所以"移植"不是重写驱动：uke 的 `drivers/Adreno740`（NativeAdreno 的 uke 分叉）已经带着
+`gen7_11_0` profile、cliffs 的窗口选择、`gmu_pool` 预留池 `adopt` 路径和 A732 的 UBWC 参数
+（swizzle 6，与 muyu 的 `[gpu] ubwc_swizzle` 一致）。需要做的是：把驱动拿过来、用 **muyu 自己的**
+OPP / 固件 / DTB 事实喂给它、再把构建链接上。
+
+## 2. 本分支已落地（`muyu-gpu`，基于 `m6f-touch-frame` a8b396a）
+
+| 文件 | 内容 |
+| --- | --- |
+| `drivers/Adreno740/**`（121 个文件） | uke 的 NativeAdreno 分叉，**逐字节导入**（树 sha256 `84dd3f5d317e5ea01ec98a768f5daf53c91b285866f577d55a5d0af6f505ddab`） |
+| `feeds.toml` | 新增 `Adreno740` 的 `local = "drivers/Adreno740"` 覆盖（与 uke 同一条板级 pin 的理由） |
+| `scripts/derive-muyu-gmu-inputs.py` | 从 muyu 自己的 `fw/stock/dtb_3.dtb` + `fw/android-harvest` + `scripts/data/adreno-profiles.json` 派生并记录一份自包含的 `scripts/data/muyu-gmu-inputs.json`（uke `uke-gpu-inputs.json` 的字段形状，纯 Python FDT 解析，不需要 `fdtget`） |
+| `scripts/data/muyu-gmu-inputs.json` | 派生结果：11 GPU OPP + off、2 GMU OPP + off、7 档带宽、19 条 RSC/PDC 写、37 个寄存器偏移、5 个窗口、SID、cmd-db、zap、BCM 策略、三个固件 pin（含 muyu 自己的 ZAP `463ba9b7…`） |
+| `scripts/prepare-muyu-gmu.py` | uke `prepare-uke-gmu.py` 构建模式的 muyu 版：核对 `board.toml [gpu]`、校验固件 pin（有文件就校验、没有就留弱符号）、生成 `build/sheng-gmu/{ShengGmuSource.h,ShengGmuVotesSource.h,ShengGmuCommandDbSource.h,muyu-gmu-report.json}`；`XNU_NATIVE_ADRENO != 1` 时 SKIP |
+| `scripts/check-muyu-gmu-port.py` | host 自检：跑一遍生成器并断言 26 项常量（chip id、窗口、池地址、OPP、BCM、cmd-db、驱动 profile 等） |
+| `configs/muyu-gpu_defconfig` | `muyu-logo_defconfig` + `CONFIG_XNU_NATIVE_ADRENO=y`（非默认配置） |
+| `docs/GPU-UKE-PORT.md` | 本文 |
+
+### 2.1 生成的头文件相对 17 线老脚本多出来的东西
+
+muyu 17 线已有 `scripts/gen-muyu-gmu-source.py` / `gen-muyu-gmu-votes.py`（写 `build/gpu/`，给老的
+`MuyuGpuPowerProbe` 探针用）。新驱动要的是 uke 的 `build/sheng-gmu/` 布局，且多了四个宏：
+
+```c
+#define SHENG_GMU_POOL_BASE  UINT64_C(0xc8000000)   /* 保留池，驱动用 IODeviceMemory::withRange adopt */
+#define SHENG_GMU_POOL_BYTES 33554432u              /* 32 MiB */
+#define SHENG_GPU_POOL_BASE  (UINT64_C(0xc8000000) + UINT64_C(0x1600000))  /* 0xc9600000，+22 MiB */
+#define SHENG_GPU_POOL_BYTES 0x800000u              /* 8 MiB，GPU SMMU 表 + SQE/ring */
+```
+
+池地址来自 `board.toml [gpu] gmu_pool_base/gmu_pool_bytes`（目前是 uke 的值，**还没在 muyu 上实测**），
+必须与 ADT 的 `gmu-memory` 节点、UEFI 的 `GMU Pool` 内存表项三处一致。
+
+### 2.2 验证（Windows，2026-12-15）
+
+```text
+python scripts/derive-muyu-gmu-inputs.py --dtb <muyu dtb_3.dtb> ... \
+    --firmware "<04-构建输入 目录>"
+PASS: wrote scripts/data/muyu-gmu-inputs.json (11 GPU OPPs + off, 7 bandwidths, 19 RSC writes, 37 defines)
+
+python scripts/check-muyu-gmu-port.py
+PASS: 26 checks
+```
+
+`muyu-gmu-inputs.json` 里 `provenance.hardware_registers_observed = false`、`report.hardware_ready = false`：
+这只是 host 侧一致，**没有任何一项是设备结果**。
+
+## 3. 还没接的线（按依赖顺序）
+
+1. **`board.toml` 接线**（未改，避免动到当前能启动的 M6F 构建）。`muyu-gpu_defconfig` 要能出镜像，
+   还需要：
+   - `[components] include` 追加 `"Adreno740"`, `"AdrenoMetal"`, `"GopFramebuffer"`（core catalog 有这三个组件；
+     `AdrenoPM4` / `AdrenoFirmware` / `ArmSmmu4K` / `AirNir` 是 kits，随组件依赖带入）；
+   - `[kernel] archives` 在 `build-sheng-source-storage.py --policy-dir …` 之后、`build-fileset-release-reference.py`
+     之前插入：`"prepare-muyu-gmu.py"`, `"component:Adreno740"`, `"build-native-adreno-kits.py"`,
+     `"build-adreno740-accelerator.py"`。**注意**：`component:Adreno740` 和加速器脚本不读 `XNU_NATIVE_ADRENO`，
+     一旦写进 archives 就会对所有 defconfig 生效——要么确认 logo/userland 构建也能过，要么让
+     `build-arm-driver.py`/CI 只在 GPU 配置里带这几项。
+   - `build-native-adreno-kits.py` 目前还是 17 线探针版（`kits/braveark`、`build/native-adreno`）；
+     要换成 uke 的版本（`build/adreno740`、读 `build/sheng-gmu/*.h`、校验 4 个生成头）。
+   - `build-adreno740-accelerator.py` 从 uke 原样拷入即可；它已按 `UNIXNU_IPSW_BUILD` 区分
+     `24A446`（iPadOS 27，`IOAcceleratorES`，168 项 vtable）与 `26C5035r`（macOS 27.3）。但 uke 仓库只带了
+     `scripts/data/ioaccelerator-base-abi-26C5035r.json`，**`24A446` 的那份要由
+     `scripts/audit-target-accelerator-base.py` 在 CI（有 24A446 kernelcache）里生成**。
+2. **`GpuPowerProbe`**：muyu 现在的是 17 线老版（只认 `sheng-gpu-power`、没有池 adopt、没有 `gpu-metal`）。
+   uke 的新版（2243 行）多了 `gpu-power` / `gpu-metal` / `gpu-coherent` / `gpu-owned-coherent` / `gpu-pool` 等参数，
+   且 `GpuPowerBoard.h` 是 cliffs 偏移（muyu 的 `GpuPowerBoard.h` 还是 SM8550 的）。移植时要一起换，
+   并确认 muyu 自己的 `MuyuGpuPowerProbe.cpp` 与它不冲突。
+3. **ADT `gmu-memory` 节点**：`scripts/make-muyu-adt.py` 要加一块 `no-map` 保留区，地址/大小 =
+   `[gpu] gmu_pool_base/gmu_pool_bytes`（uke 的做法）。否则驱动 `adopt` 不到池，会退回
+   `kmem_alloc_contig` 并在 userland 起来后 OOM（uke `docs/GPU-PORT.md` mode 4 的教训）。
+4. **UEFI `GMU Pool`**：Mu-Silicium 的 `muyuPkg` 内存表要划同一块并不分配。UEFI 源码不在本仓库，
+   要在 Mu-Silicium 侧改。
+5. **boot-args**：uke 用 `gpu-power=9`, `gpu-metal=1`, `gpu-dcvs=1`, `gpu-preempt=2`, `fb-gpu=1`, `gpu-addon=1`。
+   muyu 的 `board.toml [payload] kernel_args` 有 ~1000 字节上限，加之前先数字节；`fb-gpu=1` 依赖
+   `build-macos27-legacy-display.py` 的 27 线显示后端，而那份脚本现在**硬性要求 `26C5035r`**
+   （`if ARCH != 'arm64e' or BUILD != '26C5035r': raise SystemExit`），对 24A446 要另做适配。
+6. **Metal addon**：`build-gpu-addon-blob.py` 打包的是 owner 自建的 `NativeAdrenoMetal.bundle`
+   （turnip + metal 插件），公共 runner 产不出来，需要在能构建它的机器上产出后随 payload 走
+   `gpu-addon=1` + owner trust cache。
+7. **CI 构建 + 上机**：本机没有 macOS/Xcode，也没有可用的 GitHub 凭据（`D:\muyu-build\.gh-token` 已过期），
+   以上都还没有经过一次真实编译。下一步是先让 `muyu-gpu_defconfig` 在 macOS runner 上编过
+   （先关掉 accelerator/Metal，只验证 `prepare-muyu-gmu.py → component:Adreno740 → kits → 内核链接`），
+   再按 uke 的阶段顺序上机：GMU 冷启动 → GX 上电（muyu 17 线卡在这里）→ SMMU/CP/ring → 已知图像 → Metal。
+
+## 4. 风险
+
+- **OS ABI 不同**：uke 现在是 macOS 27.3（26C5035r），muyu 是 iPadOS 27.0.1（24A446）。内核侧驱动
+  （GMU/CP/SMMU/ring）与系统版本关系不大，但 `AGXAccelerator` / `IOMobileFramebuffer` 的 prelink 绑定
+  是按 kernelcache 的原始地址对的，24A446 要重新审计（见 §3.1）。
+- **muyu 17 线的老结论**：GX rail 在 17 线上卡在 `gpu_cc_gx_gdsc` 的 `CFG_GDSCR` bit16 不置位
+  （`porting.toml` id=gpu）。uke 的 cliffs 序列（`GpuPowerBoard.h` 的 `0x9034`、RPMh ARC voter）
+  是否能在 muyu 上过去，**没有验证过**；这是移植后第一个要上机回答的问题。
+- **热**：muyu 没有 thermal zone、没有 DVFS、`wdt=-1`。GPU 起来后功耗显著上升，测试必须有人看着、间歇进行。
+- **GMU 池地址**：`0xc8000000 + 32 MiB` 目前是沿用 uke 的假设，要和 muyu 的 `reserved-memory`（UEFI/ABL
+  的实际占用）核对后才能写进 ADT/UEFI。

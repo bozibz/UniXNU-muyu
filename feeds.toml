@@ -17,3 +17,14 @@ kind = "refer"
 git = "https://github.com/apple-oss-distributions/IOStorageFamily.git"
 ref = "main"
 commit = "7edb88fbae296fb7c8ce2f64e115e116e566d51c"
+
+# Board-pinned GPU driver: the Xiaomi Pad 7 (uke) NativeAdreno fork, imported verbatim into
+# drivers/Adreno740 (121 files, tree sha256 84dd3f5d…). It carries the gen7_11_0 profile that
+# both uke's A732 and muyu's A735 report (chip id 0x43030b00), the cliffs GMU/GPU window
+# selection, the 22 MiB preemption record and the reserved GMU pool adopt path. `local` wins
+# over the catalog's Adreno740 entry (first-wins resolution, same reason uke pins it locally).
+# See docs/GPU-UKE-PORT.md; board.toml does not select Adreno740 yet.
+[[source]]
+name = "Adreno740"
+kind = "driver"
+local = "drivers/Adreno740"

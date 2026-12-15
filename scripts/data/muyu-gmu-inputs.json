@@ -1,0 +1,454 @@
+{
+  "format_version": 1,
+  "board": {
+    "chip_id": "0x43030b00",
+    "model": "Adreno735",
+    "gmem_bytes": "0x180000",
+    "gmu_chip_id": "0x70b0000",
+    "gmu_cgc_mode": "0x20202",
+    "preempt_record_bytes": "0x225000",
+    "ubwc_version": 4,
+    "ubwc_swizzle": 6,
+    "highest_bank_bit": 16,
+    "gpu_base": "0x3d00000",
+    "gpu_size": "0x40000",
+    "gmu_base": "0x3d68000",
+    "gmu_size": "0x37000",
+    "gmu_pdc_base": "0xb280000",
+    "gmu_pdc_size": "0x10000",
+    "gpucc_base": "0x3d90000",
+    "gcc_base": "0x100000",
+    "sid_user": 0,
+    "sid_secure": 2,
+    "sid_gmu": 5,
+    "gmu_pool_base": "0xc8000000",
+    "gmu_pool_bytes": "0x2000000"
+  },
+  "chip": {
+    "chip_id": "0x43030b00",
+    "model": "Adreno735",
+    "compatible": "qcom,adreno-gpu-gen7-11-0",
+    "family": "ADRENO_7XX_GEN2"
+  },
+  "dt": {
+    "dtb_sha256": "3dd4b1971c1ffcc6be96ac0880d9ad4f4bb9a48aafae01541a195c0c1c861970",
+    "gpu_node": "/soc/qcom,kgsl-3d0@3d00000",
+    "gmu_node": "/soc/qcom,gmu@3d69000",
+    "smmu_node": "/soc/qcom,kgsl-iommu@3da0000",
+    "gpu_reg_names": [
+      "kgsl_3d0_reg_memory",
+      "rscc",
+      "cx_dbgc",
+      "cx_misc",
+      "qdss_etr",
+      "qdss_gfx",
+      "qdss_tmc"
+    ],
+    "gmu_reg_names": [
+      "gmu",
+      "gmu_pdc",
+      "gmu_ao_blk_dec0"
+    ],
+    "windows": [
+      {
+        "name": "gmu",
+        "base": 64389120,
+        "bytes": 225280
+      },
+      {
+        "name": "rscc",
+        "base": 64290816,
+        "bytes": 65536
+      },
+      {
+        "name": "gmu_pdc",
+        "base": 187170816,
+        "bytes": 65536
+      },
+      {
+        "name": "kgsl_3d0_reg_memory",
+        "base": 63963136,
+        "bytes": 262144
+      },
+      {
+        "name": "cx_misc",
+        "base": 64610304,
+        "bytes": 4096
+      }
+    ],
+    "streams": {
+      "user": 0,
+      "secure": 2,
+      "gmu": 5
+    },
+    "gpu_opps": [
+      {
+        "hz": 0,
+        "level": 0,
+        "kbps": 0,
+        "acd_present": 0,
+        "acd": 0
+      },
+      {
+        "hz": 255000000,
+        "level": 56,
+        "kbps": 2136718,
+        "acd_present": 1,
+        "acd": 2284806141
+      },
+      {
+        "hz": 353000000,
+        "level": 64,
+        "kbps": 6074218,
+        "acd_present": 1,
+        "acd": 2284609533
+      },
+      {
+        "hz": 500000000,
+        "level": 128,
+        "kbps": 6671875,
+        "acd_present": 1,
+        "acd": 2821283837
+      },
+      {
+        "hz": 633000000,
+        "level": 192,
+        "kbps": 12449218,
+        "acd_present": 1,
+        "acd": 2284412925
+      },
+      {
+        "hz": 684000000,
+        "level": 224,
+        "kbps": 12449218,
+        "acd_present": 1,
+        "acd": 2284412925
+      },
+      {
+        "hz": 736000000,
+        "level": 256,
+        "kbps": 12449218,
+        "acd_present": 1,
+        "acd": 2284412925
+      },
+      {
+        "hz": 835000000,
+        "level": 320,
+        "kbps": 14398437,
+        "acd_present": 1,
+        "acd": 2821218301
+      },
+      {
+        "hz": 900000000,
+        "level": 384,
+        "kbps": 16500000,
+        "acd_present": 1,
+        "acd": 2821218301
+      },
+      {
+        "hz": 950000000,
+        "level": 400,
+        "kbps": 16500000,
+        "acd_present": 1,
+        "acd": 2821218301
+      },
+      {
+        "hz": 1000000000,
+        "level": 416,
+        "kbps": 16500000,
+        "acd_present": 1,
+        "acd": 2687459325
+      },
+      {
+        "hz": 1100000000,
+        "level": 432,
+        "kbps": 16500000,
+        "acd_present": 1,
+        "acd": 2687459325
+      }
+    ],
+    "gmu_opps": [
+      {
+        "hz": 0,
+        "level": 0,
+        "kbps": 0,
+        "acd_present": 0,
+        "acd": 0
+      },
+      {
+        "hz": 220000000,
+        "level": 64,
+        "kbps": 0,
+        "acd_present": 0,
+        "acd": 0
+      },
+      {
+        "hz": 550000000,
+        "level": 128,
+        "kbps": 0,
+        "acd_present": 0,
+        "acd": 0
+      }
+    ],
+    "bandwidths_kbps": [
+      0,
+      2136718,
+      6074218,
+      6671875,
+      12449218,
+      14398437,
+      16500000
+    ],
+    "command_db": {
+      "node": "/reserved-memory/aop_cmd_db_region@81c60000",
+      "base": 2177236992,
+      "bytes": 131072
+    },
+    "zap": {
+      "node": "/reserved-memory/gpu_microcode_region@9899a000",
+      "base": 2560204800,
+      "bytes": 8192
+    },
+    "gpucc": {
+      "node": "/soc/clock-controller@3d90000",
+      "base": 64552960,
+      "bytes": 40960
+    },
+    "gcc": {
+      "node": "/soc/clock-controller@100000",
+      "base": 1048576,
+      "bytes": 2048512
+    }
+  },
+  "catalog": {
+    "source": {
+      "kind": "common-a7xx",
+      "family": null,
+      "gmu_chipid": null,
+      "entries": 5,
+      "acv_variants": [
+        16500000
+      ]
+    },
+    "gpu_chip_id": "0x43030b00",
+    "gmu_chip_id": "0x70b0000",
+    "gmu_cgc_mode": "0x20202",
+    "gmem_bytes": "0x180000",
+    "preempt_record_bytes": "0x225000",
+    "quirks": {
+      "cached_coherent": true,
+      "hw_apriv": true,
+      "preemption": true,
+      "ifpc": false
+    },
+    "bcms": [
+      {
+        "name": "SH0",
+        "buswidth": 16,
+        "fixed": 0,
+        "perfmode": 0,
+        "perfmode_kbps": 0
+      },
+      {
+        "name": "MC0",
+        "buswidth": 4,
+        "fixed": 0,
+        "perfmode": 0,
+        "perfmode_kbps": 0
+      },
+      {
+        "name": "ACV",
+        "buswidth": 0,
+        "fixed": 1,
+        "perfmode": 8,
+        "perfmode_kbps": 16500000
+      }
+    ],
+    "ubwc": {
+      "enc_version": 4,
+      "dec_version": 4,
+      "swizzle": 6,
+      "bank_spread": true,
+      "highest_bank_bit": 16,
+      "macrotile": true
+    }
+  },
+  "registers": {
+    "source": "pinned Linux a6xx_gmu.c / a6xx.xml / a6xx_gmu.xml in fw/android-harvest",
+    "defines": {
+      "REG_GMU_CM3_ITCM_START": "0x1b400",
+      "REG_GMU_CM3_DTCM_START": "0x1c400",
+      "REG_GMU_CM3_SYSRESET": "0x1f800",
+      "REG_GMU_CM3_BOOT_CONFIG": "0x1f801",
+      "REG_GMU_CM3_FW_INIT_RESULT": "0x1f81c",
+      "REG_GMU_CM3_CFG": "0x1f82d",
+      "REG_GMU_HFI_QTBL_ADDR": "0x1f985",
+      "REG_GMU_HFI_QTBL_INFO": "0x1f984",
+      "REG_GMU_HFI_CTRL_INIT": "0x1f986",
+      "REG_GMU_HFI_CTRL_STATUS": "0x1f980",
+      "REG_GMU_HOST2GMU_INTR_SET": "0x1f994",
+      "REG_GMU_SYS_BUS_CONFIG": "0x1f40f",
+      "REG_GMU_ICACHE_CONFIG": "0x1f400",
+      "REG_GMU_DCACHE_CONFIG": "0x1f401",
+      "REG_GMU_AHB_FENCE_RANGE_0": "0x23b11",
+      "REG_GMU_GMU2HOST_INTR_INFO": "0x1f992",
+      "REG_GMU_AO_HOST_INTERRUPT_STATUS": "0x23b05",
+      "REG_GPU_GMU_CX_GMU_CX_FALNEXT_INTF": "0x1f8f1",
+      "REG_GPU_GMU_CX_GMU_CX_FAL_INTF": "0x1f8f0",
+      "REG_GMU_GENERAL_8": "0x1f9cd",
+      "REG_GMU_GENERAL_9": "0x1f9ce",
+      "REG_GMU_GENERAL_10": "0x1f9cf",
+      "REG_GPU_RSCC_RSC_STATUS0_DRV0": "0x4",
+      "REG_RSCC_PDC_SLAVE_ID_DRV0": "0xb",
+      "REG_RSCC_HIDDEN_TCS_CMD0_ADDR": "0xd",
+      "REG_RSCC_HIDDEN_TCS_CMD0_DATA": "0xe",
+      "REG_RSCC_OVERRIDE_START_ADDR": "0x100",
+      "REG_RSCC_PDC_SEQ_START_ADDR": "0x8",
+      "REG_RSCC_PDC_MATCH_VALUE_LO": "0x9",
+      "REG_RSCC_PDC_MATCH_VALUE_HI": "0xa",
+      "REG_RSCC_SEQ_BUSY_DRV0": "0x101",
+      "REG_RSCC_SEQ_MEM_0_DRV0": "0x180",
+      "REG_RSCC_SEQ_MEM_0_DRV0_A740": "0x154",
+      "REG_CX_MISC_TCM_RET_CNTL": "0x39",
+      "REG_GBIF_QSB_SIDE0": "0x3c03",
+      "REG_PDC_GPU_SEQ_START_ADDR": "0x1148",
+      "REG_PDC_GPU_ENABLE_PDC": "0x1140"
+    },
+    "rsc_setup": [
+      {
+        "window": 1,
+        "byte_offset": "0x10",
+        "value": "0x1000000"
+      },
+      {
+        "window": 1,
+        "byte_offset": "0x2c",
+        "value": "0x1"
+      },
+      {
+        "window": 1,
+        "byte_offset": "0x38",
+        "value": "0x0"
+      },
+      {
+        "window": 1,
+        "byte_offset": "0x34",
+        "value": "0x0"
+      },
+      {
+        "window": 1,
+        "byte_offset": "0x40",
+        "value": "0x0"
+      },
+      {
+        "window": 1,
+        "byte_offset": "0x3c",
+        "value": "0x0"
+      },
+      {
+        "window": 1,
+        "byte_offset": "0x48",
+        "value": "0x80000000"
+      },
+      {
+        "window": 1,
+        "byte_offset": "0x44",
+        "value": "0x0"
+      },
+      {
+        "window": 1,
+        "byte_offset": "0x400",
+        "value": "0x0"
+      },
+      {
+        "window": 1,
+        "byte_offset": "0x20",
+        "value": "0x4520"
+      },
+      {
+        "window": 1,
+        "byte_offset": "0x24",
+        "value": "0x4510"
+      },
+      {
+        "window": 1,
+        "byte_offset": "0x28",
+        "value": "0x4514"
+      },
+      {
+        "window": 1,
+        "byte_offset": "0x600",
+        "value": "0xeaaae5a0"
+      },
+      {
+        "window": 1,
+        "byte_offset": "0x604",
+        "value": "0xe1a1ebab"
+      },
+      {
+        "window": 1,
+        "byte_offset": "0x608",
+        "value": "0xa2e0a581"
+      },
+      {
+        "window": 1,
+        "byte_offset": "0x60c",
+        "value": "0xecac82e2"
+      },
+      {
+        "window": 1,
+        "byte_offset": "0x610",
+        "value": "0x20edad"
+      },
+      {
+        "window": 2,
+        "byte_offset": "0x4520",
+        "value": "0x0"
+      },
+      {
+        "window": 2,
+        "byte_offset": "0x4500",
+        "value": "0x80000001"
+      }
+    ],
+    "core_gpu_delta": "0x68000",
+    "ao_fatal_mask": "0x29",
+    "cm3_fatal_mask": "0x800000"
+  },
+  "firmware": {
+    "sqe": {
+      "name": "gen71100_sqe.fw",
+      "bytes": 66036,
+      "sha256": "b6df660d109504dbea5a266910b037a33d893a11c6de52f524a5fd112008c401",
+      "present": true
+    },
+    "gmu": {
+      "name": "gen71100_gmu.bin",
+      "bytes": 80680,
+      "sha256": "435c7bac9a328b8a100df930b84b65b4d579e42be44785d0e60e3729291bb864",
+      "present": true
+    },
+    "zap": {
+      "name": "gen71100_zap.mbn",
+      "bytes": 12088,
+      "sha256": "463ba9b7d2e3f03ac0e6fa6358bf9c886c689b43af14face6a734bf289439fb4",
+      "present": false
+    }
+  },
+  "provenance": {
+    "dt": "muyu stock vendor_boot DTB (fw/stock/dtb_3.dtb)",
+    "register_map": "fw/android-harvest (pinned Linux msm sources)",
+    "profile": "scripts/data/adreno-profiles.json (NativeAdreno@22abfe4, chip id 0x43030b00)",
+    "bcm": "common-a7xx",
+    "hardware_registers_observed": false
+  },
+  "inputs": {
+    "dtb": "3dd4b1971c1ffcc6be96ac0880d9ad4f4bb9a48aafae01541a195c0c1c861970",
+    "a6xx_gmu.c": "c14fbb253e602bfd2585d757da871dde08ea63b811ff3c6808f657f4522f78d4",
+    "a7xx_catalog.c": "6941242f183b76143464237896f8b0b97f9a6533cb1efb6f834f2da4dcb6c799",
+    "scripts/data/adreno-profiles.json": "3d5487776de5a8dea8a911029e7a532ef6e0ffdaa5fa4c2444c642f8741cba75",
+    "a6xx.xml": "945bce5e449766ccfe81d70b1a37d8ecedb8f0c091eed9983b0b76acca958e2c",
+    "a6xx_gmu.xml": "f13f07aa3c975c1d671c1a7f5ba62ddaaf525aedb7a0e481186cbfffe461f88b",
+    "gen71100_gmu.bin": "435c7bac9a328b8a100df930b84b65b4d579e42be44785d0e60e3729291bb864"
+  }
+}

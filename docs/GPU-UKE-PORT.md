@@ -38,8 +38,11 @@ OPP / 固件 / DTB 事实喂给它、再把构建链接上。
 | `scripts/derive-muyu-gmu-inputs.py` | 从 muyu 自己的 `fw/stock/dtb_3.dtb` + `fw/android-harvest` + `scripts/data/adreno-profiles.json` 派生并记录一份自包含的 `scripts/data/muyu-gmu-inputs.json`（uke `uke-gpu-inputs.json` 的字段形状，纯 Python FDT 解析，不需要 `fdtget`） |
 | `scripts/data/muyu-gmu-inputs.json` | 派生结果：11 GPU OPP + off、2 GMU OPP + off、7 档带宽、19 条 RSC/PDC 写、37 个寄存器偏移、5 个窗口、SID、cmd-db、zap、BCM 策略、三个固件 pin（含 muyu 自己的 ZAP `463ba9b7…`） |
 | `scripts/prepare-muyu-gmu.py` | uke `prepare-uke-gmu.py` 构建模式的 muyu 版：核对 `board.toml [gpu]`、校验固件 pin（有文件就校验、没有就留弱符号）、生成 `build/sheng-gmu/{ShengGmuSource.h,ShengGmuVotesSource.h,ShengGmuCommandDbSource.h,muyu-gmu-report.json}`；`XNU_NATIVE_ADRENO != 1` 时 SKIP |
-| `scripts/check-muyu-gmu-port.py` | host 自检：跑一遍生成器并断言 26 项常量（chip id、窗口、池地址、OPP、BCM、cmd-db、驱动 profile 等） |
+| `scripts/check-muyu-gmu-port.py` | host 自检：跑一遍生成器并断言 27 项常量（chip id、窗口、池地址、OPP、BCM、cmd-db、驱动 profile 等） |
 | `configs/muyu-gpu_defconfig` | `muyu-logo_defconfig` + `CONFIG_XNU_NATIVE_ADRENO=y`（非默认配置） |
+| `scripts/build-adreno740-accelerator.py` | uke 的 `AGXAccelerator` 分阶段构建脚本，原样拷入（已按 `UNIXNU_IPSW_BUILD` 区分 24A446 的 `IOAcceleratorES` 路径；`scripts/data/ioaccelerator-base-abi-24A446.json` 仍需在 CI 里用 `audit-target-accelerator-base.py` 生成） |
+| `scripts/build-native-adreno-kits.py` | 替换为 uke 版本（`kits/muyu`、`build/sheng-gmu/*.h`、`scripts/data/muyu-gmu-inputs.json`、`.cache/firmware/muyu-gpu`、哨兵 `MUYUFW_*`），把 GMU/SMMU/PM4 kit 与三块固件并入 `build/adreno740/libAdreno740.a` |
+| `scripts/make-muyu-adt.py` | 新增可选参数 `--gmu-pool base:bytes`：给出时才在 `/chosen` 下发 `gmu-memory` 节点（默认不输出，现有构建的内存图不变） |
 | `docs/GPU-UKE-PORT.md` | 本文 |
 
 ### 2.1 生成的头文件相对 17 线老脚本多出来的东西
@@ -65,7 +68,7 @@ python scripts/derive-muyu-gmu-inputs.py --dtb <muyu dtb_3.dtb> ... \
 PASS: wrote scripts/data/muyu-gmu-inputs.json (11 GPU OPPs + off, 7 bandwidths, 19 RSC writes, 37 defines)
 
 python scripts/check-muyu-gmu-port.py
-PASS: 26 checks
+PASS: 27 checks
 ```
 
 `muyu-gmu-inputs.json` 里 `provenance.hardware_registers_observed = false`、`report.hardware_ready = false`：
@@ -92,8 +95,8 @@ PASS: 26 checks
    uke 的新版（2243 行）多了 `gpu-power` / `gpu-metal` / `gpu-coherent` / `gpu-owned-coherent` / `gpu-pool` 等参数，
    且 `GpuPowerBoard.h` 是 cliffs 偏移（muyu 的 `GpuPowerBoard.h` 还是 SM8550 的）。移植时要一起换，
    并确认 muyu 自己的 `MuyuGpuPowerProbe.cpp` 与它不冲突。
-3. **ADT `gmu-memory` 节点**：`scripts/make-muyu-adt.py` 要加一块 `no-map` 保留区，地址/大小 =
-   `[gpu] gmu_pool_base/gmu_pool_bytes`（uke 的做法）。否则驱动 `adopt` 不到池，会退回
+3. **ADT `gmu-memory` 节点**：`scripts/make-muyu-adt.py --gmu-pool 0xc8000000:0x2000000` 已支持（默认关闭，
+   现有构建不变）；CI 里把 `--gmu-pool` 传给 payload 步骤即可。否则驱动 `adopt` 不到池，会退回
    `kmem_alloc_contig` 并在 userland 起来后 OOM（uke `docs/GPU-PORT.md` mode 4 的教训）。
 4. **UEFI `GMU Pool`**：Mu-Silicium 的 `muyuPkg` 内存表要划同一块并不分配。UEFI 源码不在本仓库，
    要在 Mu-Silicium 侧改。

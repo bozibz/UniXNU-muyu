@@ -97,11 +97,29 @@ def main():
           inputs["firmware"]["zap"]["sha256"].startswith("463ba9b7"))
     check("report says no hardware run yet", report["hardware_ready"] is False)
 
+    # ADT builder: --gmu-pool adds /chosen/gmu-memory, default output is byte-identical to no flag
+    with tempfile.TemporaryDirectory(prefix="muyu-adt-") as tmp:
+        base = Path(tmp) / "base.bin"
+        pool = Path(tmp) / "pool.bin"
+        r1 = subprocess.run([sys.executable, str(ROOT / "scripts/make-muyu-adt.py"),
+                             "--dram-size", "0x230000000", "--output", str(base)],
+                            capture_output=True, text=True)
+        r2 = subprocess.run([sys.executable, str(ROOT / "scripts/make-muyu-adt.py"),
+                             "--dram-size", "0x230000000", "--gmu-pool", "0xc8000000:0x2000000",
+                             "--output", str(pool)], capture_output=True, text=True)
+        ok = r1.returncode == 0 and r2.returncode == 0
+        if ok:
+            b, p = base.read_bytes(), pool.read_bytes()
+            ok = (b"gmu-memory" not in b and b"gmu-memory" in p
+                  and b"\x00\x00\x00\xc8\x00\x00\x00\x00\x00\x00\x00\x02\x00\x00\x00\x00" in p)
+        check("make-muyu-adt.py --gmu-pool adds /chosen/gmu-memory only when asked", ok,
+              (r1.stderr + r2.stderr)[-300:])
+
     print()
     if FAILS:
         print("FAILED: %d check(s): %s" % (len(FAILS), ", ".join(FAILS)))
         raise SystemExit(1)
-    print("PASS: %d checks" % 26)
+    print("PASS: %d checks" % 27)
 
 
 if __name__ == "__main__":

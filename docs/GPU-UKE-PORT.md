@@ -178,6 +178,24 @@ PASS: 16 gated-sequence cases over a software register peer (mode gating, single
        v0 镜像和新的 `SILICIUM_UEFI.fd`，保留基线 BootShim 前缀/DTB/payload，替换 FV 并重算 v0 image ID；
        已用 handoff 的 `m6e-baseline-24A446.img` 实测（自替换后大小仍为 104,767,488 B；换成本机带 GMU Pool
        的 FD 后解压校验 `GMU Pool` 45 次命中、payload 与 DTB 逐字节一致）。
+     - **离线二进制修补拿到带 GMU Pool 的 24A446 FD（2026-12-16）**：GitHub 仍不可达（token 401），
+       改为在 handoff `m6f-touch-frame-24A446.img` 提取出的 CI 基线 FD（sha256 `744edfd6…`，只缺 GMU Pool）
+       上离线打补丁：
+       - 外层 SEC TE：`gMemoryDescriptor` 在 `.data` 且表尾到段尾全是零；在 38 条表项后追加本地
+         Mu-Silicium 编译出的 72 字节 `GMU Pool` 条目（与本地带 GMU 的 FD 里 38 条公共项逐字节一致），
+         `.data` VirtualSize `0x1720→0x1768`，并把 `MemoryPeim` 里内联的 3 处计数改掉：排序 38→39、
+         重叠校验 37→38、建 HOB/内存表循环 38→39（TE 偏移 `0x149c/0x14a8/0x1514`）；
+       - FVMAIN 内 45 个模块各自内嵌同一张表；选表后是纯零填充的 `fcabe6a7`、`17f55a7f` 两个 PE32
+         模块在表尾追加同一 72 字节条目（`GetMemoryMap` 的 38 计数不动，新条目在索引 38 之外，模块
+         行为不变），再按 EDK2 `LzmaCompress` 重压 FVMAIN 并重建外层 FVMAIN FFS（新尺寸 + 头校验和，
+         剩余空间 0xFF 填满 0x300000）；
+       - 产物 `E:\muyu-work\out\SILICIUM_UEFI-gmu-pool.fd`（sha256 `4a12eecc…`）：
+         `verify-firmware-fd.py --fv-config firmware/unixnu-diagnostic.toml` 全过
+         （`GMU Pool` marker x2 / descriptor x2，6 个必需模块、SEC entry-arg、诊断配置匹配）；
+       - 重打包 `E:\muyu-work\out\muyu-gmu-pool-24A446.img`（基线 `m6f-touch-frame-24A446.img`，
+         sha256 `61854a12…`，104,763,392 B；比基线少一页是因为 gzip 后 kernel 字段 3,047,419 B 刚好落在
+         3,047,424 页边界内；解压 = 112 B BootShim + 修补 FD，payload 逐字节一致）；
+       - 上机：设备 `5e6fe25b` 一度在线 fastboot，但执行 `fastboot boot` 时已掉线，**尚未实机验证**。
      - 还差：在 GitHub 上重跑 `build-muyu-firmware.yml` 拿到带 GMU Pool 的 24A446 FD（或直接用该 workflow
        产出的 `SILICIUM_UEFI.fd`），然后
        `python scripts/repack-muyu-uefi-boot.py m6e-baseline-24A446.img SILICIUM_UEFI.fd new.img`，

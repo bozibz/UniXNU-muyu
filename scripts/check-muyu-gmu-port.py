@@ -248,6 +248,7 @@ def main():
                                                "native_legacy_last_display_wait", "native_audio_probe_stats",
                                                "native_keyboard_hid_stats", "native_cpufreq_row", "sheng_cpufreq_poll",
                                                "native_adreno_accelerator_allocate", "native_adreno_accelerator_instance_size",
+                                               "__GLOBAL__sub_I_NativeAdrenoAccelerator.cpp",
                                                "iokit_physical_descriptor_close_notify", "native_pmap_user_mappings")))
 
     # GMU Pool reservation reaches the real 24A446 firmware build line (build-muyu-firmware.yml + verify-firmware-fd.py)

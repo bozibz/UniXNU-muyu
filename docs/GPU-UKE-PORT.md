@@ -305,6 +305,17 @@ PASS: 16 gated-sequence cases over a software register peer (mode gating, single
      `edc68526778475c37793fc49e7474f31dec8b4bc5493b1d74843cc4fb687b321`）、`boot/mu-muyu-uefi-boot.img`；
      报告 `gmu_pool: marker 45 / descriptor 45 / 0xc8000000:0x02000000`，本地 `verify-firmware-fd.py` PASS。
      已解到 `E:\muyu-work\tmp\fd-artifact-49779906408\m4-firmware-run-49779906408-1\`。
+   - 第四轮失败（run 49792710751，`Build kernel`，2026-12-16，head `16c4b9f`/`GPU_DEVICE_REF=0e9c62c`）：
+     weak shim 生效，只剩 1 个未定义符号：`__GLOBAL__sub_I_NativeAdrenoAccelerator.cpp`（由 `GpuPowerProbe.o`
+     的 `publishMetal(unsigned int)` 与它的 arm64e 认证指针 stub
+     `l__GLOBAL__sub_I_NativeAdrenoAccelerator.cpp$auth_ptr$ia$18983` 引用）。原因：`GpuPowerProbe.cpp` 对该
+     初始化的声明带 `__attribute__((weak))`，但在 arm64e 内核链接里认证指针 stub 仍是普通 undefined，
+     弱引用没有生效。修复：`build-muyu-gop-legacy-27.py` 的 weak shim 段用同名 asm label 定义空函数
+     `muyu_adreno_accelerator_static_init_stub`（`__asm__("__GLOBAL__sub_I_NativeAdrenoAccelerator.cpp")`，
+     `__attribute__((weak))`）；`check-muyu-gmu-port.py` 名单加入该符号。本地 49 项检查与 preflight/import
+     核对全过。注意：此 stub 使 `publishMetal` 越过"accelerator 缺失"检查（`native_adreno_accelerator_*`
+     也已是非空 weak 定义），实际会走到 `OSKextLoadKextWithIdentifier` 后因 `instance_size()==0` 返回
+     `kIOReturnInvalid`；仅 `gpu-metal=1/2` 时才触发。
    - 本地 git 访问 GitHub 需要 `-c http.version=HTTP/1.1 -c http.sslBackend=openssl`（schannel 会断），
      git 在 `D:\tools\MinGit\cmd\git.exe`（不在 PATH）。
    编过之后再按 uke 的阶段顺序上机：GMU 冷启动 → GX 上电（muyu 17 线卡在这里）→ SMMU/CP/ring → 已知图像 → Metal。

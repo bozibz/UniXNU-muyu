@@ -404,6 +404,10 @@ __attribute__((weak)) char native_cpufreq_row[120];
 __attribute__((weak)) void sheng_cpufreq_poll(void) {}
 __attribute__((weak)) void *native_adreno_accelerator_allocate(void) { return nullptr; }
 __attribute__((weak)) unsigned native_adreno_accelerator_instance_size(void) { return 0; }
+// GpuPowerProbe.cpp declares the accelerator initializer weak with an asm label; the arm64e authenticated-pointer
+// stub the kernel link emits for it is still a plain undefined, so define it weak here under the same symbol.
+extern "C" void muyu_adreno_accelerator_static_init_stub(void) __asm__("__GLOBAL__sub_I_NativeAdrenoAccelerator.cpp");
+__attribute__((weak)) void muyu_adreno_accelerator_static_init_stub(void) {}
 __attribute__((weak)) kern_return_t iokit_physical_descriptor_close_notify(IOMemoryDescriptor *, void (*)(void *), void *) {
     return kIOReturnUnsupported;
 }

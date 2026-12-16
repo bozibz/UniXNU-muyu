@@ -316,6 +316,21 @@ PASS: 16 gated-sequence cases over a software register peer (mode gating, single
      核对全过。注意：此 stub 使 `publishMetal` 越过"accelerator 缺失"检查（`native_adreno_accelerator_*`
      也已是非空 weak 定义），实际会走到 `OSKextLoadKextWithIdentifier` 后因 `instance_size()==0` 返回
      `kIOReturnInvalid`；仅 `gpu-metal=1/2` 时才触发。
+   - 第五轮失败（run 49801679866，`Build kernel`，2026-12-16，head `c869002`/`GPU_DEVICE_REF=dcb0b32`）：
+     未定义符号清零，出现 5 个重复定义（说明链接已进入真正的符号收敛阶段）：
+     - `native_gpu_trace_enabled`/`native_gpu_trace_record`/`native_adreno_fences`/`native_adreno_fences_detail`：
+       `libAdreno740.a[37](NativeAdrenoPublish.o)`（含 `NativeGpuTrace.inc` 的真实实现）与
+       `LegacyDisplayProbe.o`（`package/LegacyDisplayProbe27.cpp` L989-1001 为"无 GPU 的 GOP 配置"准备的
+       stub）重复。修复：`LegacyDisplayProbe27.cpp` 把这 4 个 stub 放进 `#ifndef MUYU_NATIVE_ADRENO`，
+       `build-muyu-gop-legacy-27.py` 在 `adreno_enabled` 时给 `LegacyDisplayProbe27.cpp` 传
+       `-DMUYU_NATIVE_ADRENO=1`。
+     - `boot_log_export_put`：`GpuPowerProbe.o`（uke 探针自带的无 BootLog 时的兜底强定义，L114-116）与
+       `libShengUfs.a[8](BootLog.o)`（`package/BootLog.c` 的真实导出实现，L193）重复。修复：
+       `build-muyu-gop-legacy-27.py` 编译 `GpuPowerProbe.cpp` 时加
+       `-Dboot_log_export_put=muyu_gpu_probe_unused_boot_log_export_put`，让真实 `BootLog.o` 的强定义
+       供 `NativeAdrenoPublish.o` 的 `weak_import` 解析。
+     - `check-muyu-gmu-port.py` 增补第 50 项检查（`#ifndef MUYU_NATIVE_ADRENO`、两个编译宏、`BootLog.c`
+       的强定义），本地 `PASS: 50 checks`。
    - 本地 git 访问 GitHub 需要 `-c http.version=HTTP/1.1 -c http.sslBackend=openssl`（schannel 会断），
      git 在 `D:\tools\MinGit\cmd\git.exe`（不在 PATH）。
    编过之后再按 uke 的阶段顺序上机：GMU 冷启动 → GX 上电（muyu 17 线卡在这里）→ SMMU/CP/ring → 已知图像 → Metal。

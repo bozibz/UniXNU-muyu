@@ -986,11 +986,15 @@ extern "C" unsigned native_legacy_prepare_report(char *out,unsigned cap) {
 
 // The GOP configuration submits no GPU work and exposes no DPU mapping.
 // The kernel linker requires definitions even for the presenter's weak imports.
+// With the Adreno driver linked (MUYU_NATIVE_ADRENO) NativeAdrenoPublish.cpp owns the GPU trace and fence counters.
+#ifndef MUYU_NATIVE_ADRENO
 extern "C" int native_gpu_trace_enabled(void) { return 0; }
 extern "C" void native_gpu_trace_record(uint32_t, uint32_t, const uint64_t *, uint32_t) {}
+#endif
 extern "C" {
 volatile uint32_t native_ufs_dpu_state = 0;
 uint32_t native_ufs_dpu_map(unsigned, const uint64_t *, unsigned) { return 0; }
+#ifndef MUYU_NATIVE_ADRENO
 bool native_adreno_fences_detail(uint32_t *submitted, uint32_t *retired, uint32_t *) {
     *submitted = 0;
     *retired = 0;
@@ -999,6 +1003,7 @@ bool native_adreno_fences_detail(uint32_t *submitted, uint32_t *retired, uint32_
 bool native_adreno_fences(uint32_t *submitted, uint32_t *retired) {
     return native_adreno_fences_detail(submitted, retired, nullptr);
 }
+#endif
 }
 void native_legacy_swap_validation_observed(bool accepted,unsigned reason,const void *request,const void *surface) {
     touchLatencyValidate(accepted, request);

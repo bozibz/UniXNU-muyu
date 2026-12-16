@@ -250,6 +250,12 @@ def main():
                                                "native_adreno_accelerator_allocate", "native_adreno_accelerator_instance_size",
                                                "__GLOBAL__sub_I_NativeAdrenoAccelerator.cpp",
                                                "iokit_physical_descriptor_close_notify", "native_pmap_user_mappings")))
+    probe27_text = (ROOT / "package/LegacyDisplayProbe27.cpp").read_text(encoding="utf-8")
+    check("with the Adreno driver linked the probe leaves GPU trace/fences and boot_log_export_put to their real owners",
+          "#ifndef MUYU_NATIVE_ADRENO" in probe27_text and "-DMUYU_NATIVE_ADRENO=1" in gop_legacy
+          and "-Dboot_log_export_put=muyu_gpu_probe_unused_boot_log_export_put" in gop_legacy
+          and "int boot_log_export_put(uint32_t generation, uint32_t total, uint32_t offset, const void *data, uint32_t size) {" in
+          (ROOT / "package/BootLog.c").read_text(encoding="utf-8"))
 
     # GMU Pool reservation reaches the real 24A446 firmware build line (build-muyu-firmware.yml + verify-firmware-fd.py)
     gmu_patch = ROOT / "patches/uefi/muyu-gmu-pool.patch"

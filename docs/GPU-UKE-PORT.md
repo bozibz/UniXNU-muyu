@@ -245,10 +245,35 @@ PASS: 16 gated-sequence cases over a software register peer (mode gating, single
      同优先级从左到右求值，结果碰巧一致但不可读）；
    - 原 `muyu-logo_defconfig` 专属的步骤（GopFramebuffer 本地模块、显示 ABI 校验、触摸输入校验、
      `--local-module driver:GopFramebuffer=…` 构建、链接后验证、加密导出）全部对 `muyu-gpu_defconfig` 同样生效。
-   本机没有 macOS/Xcode，GitHub token（`D:\muyu-build\.gh-token`）已过期，以上**还没有经过一次真实编译**。
-   需要把 `muyu-gpu` 分支（含 `GPU_DEVICE_REF` 指向的提交和本 workflow 改动）推到
-   `Echo76945/UniXNU-muyu`，然后手动触发 `Muyu macOS build`：`defconfig=muyu-gpu_defconfig`、`steps=kernel`。
+   本机没有 macOS/Xcode，以上**还没有经过一次真实编译**。
+
+   **2026-12-16 触发记录（fork 路径）**：新 token（`bozibz`，device flow 取得，写在 `D:\muyu-build\.gh-token`）
+   对 `Echo76945/UniXNU-muyu` 只有 pull 权限，因此把该仓库 fork 到 `bozibz/UniXNU-muyu`，把 `muyu-gpu`
+   分支推到 fork（`84d912a`：`DEVICE_REPOSITORY` 与设备 checkout 改为 `bozibz/UniXNU-muyu`），并给 fork
+   设了 `MUYU_DATA_SEED_PASSPHRASE`（随机口令在 `E:\muyu-work\tmp\gpu_export_pass.txt`）。
+   坑：**fork 里只有运行过的 workflow 才会注册**——只有 `build-muyu-firmware.yml` 有 push 触发，所以只有
+   `build-muyu-uefi-fd` 出现在 Actions 里，`muyu-macos.yml` 的 dispatch 一直 404。解决：在 fork 默认分支
+   `muyu-ipados27` 上给 `muyu-macos.yml` 推一个注释级改动（`7ddfc8a`），workflow 随即注册（id 456394241）。
+   - `build-muyu-uefi-fd`：push 自动触发 run **49779906408**（`muyu-gpu`），产出 `muyu-uefi-fd-<run_id>-1`
+     带 GMU Pool 的官方 FD。
+   - `Muyu macOS build`：dispatch run **49781091872**（`muyu-gpu_defconfig`、`steps=kernel`、`xcode=26.6`、
+     `runner=macos-26-intel`、`ipsw_url=""`）。`build` 作业已通过 `Check the Muyu GPU port inputs`
+     （macOS runner 上 `check-muyu-gmu-port.py` 49 项 + `check-gpu-power-host.py --cc clang` 均过），
+     产物为加密 artifact `muyu-m5-outputs-encrypted-49781091872-1`，用
+     `openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass file:gpu_export_pass.txt` 解密。
+   - 首轮失败（run 49781091872，`Build kernel` 步骤，2026-12-16）：`unixnu: Build inputs missing:
+     Sm8550Platform/ShengGmu.c / ShengGpuSmmu.c / ShengGmuCommandDb.c`。原因：`Adreno740` 的依赖
+     `Sm8550Platform`（catalog：`UniXNU/UniXNU-sm8550-common@a9f45dc`，`path="kits/Sm8550Platform"`）
+     在设备仓库里既没有本地 `kits/Sm8550Platform`，也没有 feed 条目，于是 `components.resolve` 走 git
+     回退；回退构造的 source 字典**丢了 `path`**，模块根变成 feed 仓库根，而三个源文件在
+     `kits/Sm8550Platform/` 下 → preflight 报缺失。修复：设备 `feeds.toml` 增加 `Sm8550Platform`
+     的 `[[source]]`（`kind="kit"`、`git=UniXNU/UniXNU-sm8550-common.git`、`commit=a9f45dc…`、
+     `path="kits/Sm8550Platform"`），让 sparse feed checkout 直接落在该子目录；本地用
+     `E:\muyu-work\tmp\check_gpu_preflight.py` 对 18 个选中组件做了静态 preflight 模拟全部命中。
+   - 本地 git 访问 GitHub 需要 `-c http.version=HTTP/1.1 -c http.sslBackend=openssl`（schannel 会断），
+     git 在 `D:\tools\MinGit\cmd\git.exe`（不在 PATH）。
    编过之后再按 uke 的阶段顺序上机：GMU 冷启动 → GX 上电（muyu 17 线卡在这里）→ SMMU/CP/ring → 已知图像 → Metal。
+   另：离线修补的 GMU Pool 镜像（`E:\muyu-work\out\muyu-gmu-pool-24A446.img`）已实测**能正常启动到锁屏**。
 
 ## 4. 风险
 

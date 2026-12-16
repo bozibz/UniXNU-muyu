@@ -28,3 +28,17 @@ commit = "7edb88fbae296fb7c8ce2f64e115e116e566d51c"
 name = "Adreno740"
 kind = "driver"
 local = "drivers/Adreno740"
+
+# Shared SM8550 GPU platform kit (GMU, GMU SMMU and command-db units), pulled in as a dependency
+# of the Adreno740 component. The catalog entry points at kits/Sm8550Platform inside
+# UniXNU/UniXNU-sm8550-common, but the pinned framework's component fallback (components.resolve)
+# builds the git source without that subdirectory, so preflight looks for ShengGmu.c at the
+# checkout root and fails with "Build inputs missing: Sm8550Platform/ShengGmu.c". Pinning the
+# source here with its path makes the sparse feed checkout land on kits/Sm8550Platform instead.
+[[source]]
+name = "Sm8550Platform"
+kind = "kit"
+git = "https://github.com/UniXNU/UniXNU-sm8550-common.git"
+ref = "main"
+commit = "a9f45dc60c035084b95463781538380f4c3606c9"
+path = "kits/Sm8550Platform"

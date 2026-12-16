@@ -169,7 +169,8 @@ PASS: 16 gated-sequence cases over a software register peer (mode gating, single
        `MemoryMapLib.c` 逐字节一致，本地验证过）；
      - `build-muyu-firmware.yml` 在 `Preserve the ABL boot inputs…` 之后、`Configure muyu` 之前新增
        `Reserve the NativeAdreno GMU Pool in MemoryMapLib` 步骤应用该补丁并 grep 断言条目，产物元数据增加
-       `gmu_pool_patch_sha256` / `gmu_pool_range=0xc8000000:0x02000000`；
+       `gmu_pool_patch_sha256` / `gmu_pool_range=0xc8000000:0x02000000`；push 触发分支补上 `muyu-gpu`
+       （paths 已含 `patches/uefi/**` 与 `scripts/verify-firmware-fd.py`），推到该分支即自动重建 FD；
      - `scripts/verify-firmware-fd.py` 新增 `verify_gmu_pool()`：要求 LZMA 展开的 FVMAIN 里同时出现
        `GMU Pool` 字符串和 `<QQ>(0xc8000000, 0x02000000)` 描述符（本地重建 FD 上实测 45/45 命中）；
        `test-verify-firmware-fd.py` 增加 3 个用例（共 18 项通过）。
@@ -177,7 +178,8 @@ PASS: 16 gated-sequence cases over a software register peer (mode gating, single
        v0 镜像和新的 `SILICIUM_UEFI.fd`，保留基线 BootShim 前缀/DTB/payload，替换 FV 并重算 v0 image ID；
        已用 handoff 的 `m6e-baseline-24A446.img` 实测（自替换后大小仍为 104,767,488 B；换成本机带 GMU Pool
        的 FD 后解压校验 `GMU Pool` 45 次命中、payload 与 DTB 逐字节一致）。
-     - 还差：在 GitHub 上重跑 `build-muyu-firmware.yml` 拿到带 GMU Pool 的 24A446 FD，然后
+     - 还差：在 GitHub 上重跑 `build-muyu-firmware.yml` 拿到带 GMU Pool 的 24A446 FD（或直接用该 workflow
+       产出的 `SILICIUM_UEFI.fd`），然后
        `python scripts/repack-muyu-uefi-boot.py m6e-baseline-24A446.img SILICIUM_UEFI.fd new.img`，
        再 `fastboot boot new.img` 上机确认内存图里有 `GMU Pool` 预留段。
    - **本机重建方法**（2026-12-15 成功）：

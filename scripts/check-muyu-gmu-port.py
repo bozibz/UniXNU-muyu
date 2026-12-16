@@ -263,6 +263,23 @@ def main():
           "def verify_gmu_pool(" in verify_fd and 'GMU_POOL_MARKER = b"GMU Pool"' in verify_fd
           and "GMU_POOL_BASE = 0xC8000000" in verify_fd and "GMU_POOL_BYTES = 0x02000000" in verify_fd
           and "verify_gmu_pool(expanded)" in verify_fd)
+    check("build-muyu-firmware.yml rebuilds the FD on pushes to the muyu-gpu branch",
+          re.search(r"push:\n\s+branches:\n\s+- muyu-ipados27\n\s+- muyu-gpu\n", fw_workflow) is not None)
+
+    # macOS CI line: the GPU defconfig is kernel-only, selects the GPU stack before the display stack,
+    # and the runner toolchain report groups the logo/GPU kernel condition explicitly
+    macos_workflow = (ROOT / ".github/workflows/muyu-macos.yml").read_text(encoding="utf-8")
+    # Anchor on the multi-line block (line 137 has the same prefix followed by "revision=...").
+    gpu_inputs = macos_workflow.index('if [ "$DEFCONFIG" = muyu-gpu_defconfig ]; then\n')
+    gpu_inputs_block = macos_workflow[gpu_inputs:macos_workflow.index("\n          fi\n", gpu_inputs)]
+    check("muyu-macos.yml checks muyu-gpu_defconfig as kernel-only and selects GPU before display",
+          '[ "$STEPS" = kernel ] || fail "The GPU bring-up configuration builds a kernel only"' in gpu_inputs_block
+          and "select-muyu-gpu-board.py --no-accelerator device/board.toml" in gpu_inputs_block
+          and "select-muyu-logo-board.py device/board.toml" in gpu_inputs_block
+          and gpu_inputs_block.index("select-muyu-gpu-board.py") < gpu_inputs_block.index("select-muyu-logo-board.py"))
+    check("muyu-macos.yml toolchain report groups the logo/GPU kernel condition explicitly",
+          'if [ "$DEFCONFIG" = muyu-logo_defconfig ] || { [ "$DEFCONFIG" = muyu-gpu_defconfig ] && [ "$STEPS" = kernel ]; }; then'
+          in macos_workflow)
 
     print()
     if FAILS:

@@ -343,7 +343,7 @@ jobs:
           python3 --version
           missing=0
           tools=(git make clang cmake ninja unifdef xcodebuild openssl)
-          if [ "$DEFCONFIG" = muyu-logo_defconfig ] || [ "$DEFCONFIG" = muyu-gpu_defconfig ] && [ "$STEPS" = kernel ]; then
+          if [ "$DEFCONFIG" = muyu-logo_defconfig ] || { [ "$DEFCONFIG" = muyu-gpu_defconfig ] && [ "$STEPS" = kernel ]; }; then
             test -x "$MUYU_LLVM_OBJCOPY"
             tools+=(llvm-objcopy)
           else

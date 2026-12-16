@@ -2,8 +2,10 @@
 # Ported from the Xiaomi Pad 7 (uke) GPU stack (TongHuaQWQ/macOS-ForUke @ 9cbd32b): the
 # imported drivers/Adreno740 knows chip id 0x43030b00 (A732/A735 share it) and adopts the
 # reserved GMU pool instead of allocating contiguous memory after userland has wired RAM.
-# Not a default build: board.toml stays GPU-free, so CI must apply
-#   python3 device/scripts/select-muyu-gpu-board.py device/board.toml
+# Not a default build: board.toml stays GPU-free, so CI must apply (GPU selector first,
+# display selector second; --no-accelerator: no 24A446 IOAccelerator base ABI fixture yet)
+#   python3 device/scripts/select-muyu-gpu-board.py --no-accelerator device/board.toml
+#   python3 device/scripts/select-muyu-logo-board.py device/board.toml
 # to its disposable checkout before `unixnu build kernel` (docs/GPU-UKE-PORT.md §3.1).
 
 # Muyu GOP display and owner-verified UFS boot for iPadOS 27.0.1 (24A446).

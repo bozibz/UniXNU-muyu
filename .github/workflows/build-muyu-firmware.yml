@@ -10,6 +10,7 @@ on:
   push:
     branches:
       - muyu-ipados27
+      - muyu-gpu
     paths:
       - .github/workflows/build-muyu-firmware.yml
       - board.toml
@@ -1174,6 +1175,11 @@ jobs:
           print(f"- FVMAIN expanded bytes: `{report['compressed_fvmain']['expanded_bytes']}`")
           for name, item in report["required_modules"].items():
               print(f"- {name}: `{item['guid']}` present={item['present']}")
+          gmu = report.get("gmu_pool", {})
+          print(
+              f"- GMU Pool reservation: `{gmu.get('base')}` / `{gmu.get('bytes')}` "
+              f"(marker x{gmu.get('marker_occurrences')}, descriptors x{gmu.get('descriptor_occurrences')})"
+          )
           PY
             else
               echo "- Verification report: unavailable"

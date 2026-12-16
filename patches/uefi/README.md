@@ -157,3 +157,14 @@ Reached blocks turn green. The existing top green bar remains the separate
 `DarwinEnter` marker. The workflow initializes this exact submodule, applies the
 patch, verifies checkpoint order, and retains the submodule diff and source
 hash in the firmware artifact.
+
+`muyu-gmu-pool.patch` adds the NativeAdreno GMU/GPU payload pool to muyuPkg's
+`MemoryMapLib.c` (`{"GMU Pool", 0xC8000000, 0x02000000, AddMem, SYS_MEM,
+SYS_MEM_CAP, Reserv, WRITE_BACK_XN}` after `DXE_Heap`). The range matches
+`board.toml [gpu] gmu_pool_base/gmu_pool_bytes`, the ADT `/chosen/gmu-memory`
+node emitted by `scripts/select-muyu-gpu-board.py`, and uke's MemoryMapLib
+entry; the firmware never allocates it and DarwinBoot's free-run table leaves
+it out, so the Adreno740 driver can adopt it over `IODeviceMemory::withRange`.
+`build-muyu-firmware.yml` applies the patch before building the FD and
+`verify-firmware-fd.py` requires the `GMU Pool` marker and the
+`0xc8000000:0x02000000` descriptor in the LZMA-expanded FVMAIN.

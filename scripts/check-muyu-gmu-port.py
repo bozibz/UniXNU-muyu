@@ -246,6 +246,24 @@ def main():
                                                "native_backlight_stats", "native_bluetooth_stats",
                                                "boot_progress_ext", "sheng_cpufreq_probe", "native_adreno_trace_stage")))
 
+    # GMU Pool reservation reaches the real 24A446 firmware build line (build-muyu-firmware.yml + verify-firmware-fd.py)
+    gmu_patch = ROOT / "patches/uefi/muyu-gmu-pool.patch"
+    gmu_patch_text = gmu_patch.read_text(encoding="utf-8") if gmu_patch.is_file() else ""
+    check("patches/uefi/muyu-gmu-pool.patch reserves the 0xc8000000/32 MiB GMU Pool after DXE_Heap",
+          gmu_patch.is_file() and '{"GMU Pool",            0xC8000000, 0x02000000' in gmu_patch_text
+          and "Reserv, WRITE_BACK_XN" in gmu_patch_text and "DXE_Heap" in gmu_patch_text)
+    fw_workflow = (ROOT / ".github/workflows/build-muyu-firmware.yml").read_text(encoding="utf-8")
+    check("build-muyu-firmware.yml applies muyu-gmu-pool.patch before Configure muyu",
+          "Reserve the NativeAdreno GMU Pool in MemoryMapLib" in fw_workflow
+          and "patches/uefi/muyu-gmu-pool.patch" in fw_workflow
+          and fw_workflow.index("muyu-gmu-pool.patch") < fw_workflow.index("- name: Configure muyu")
+          and "gmu_pool_patch_sha256=" in fw_workflow)
+    verify_fd = (ROOT / "scripts/verify-firmware-fd.py").read_text(encoding="utf-8")
+    check("verify-firmware-fd.py requires the GMU Pool marker and 0xc8000000:0x02000000 descriptor in FVMAIN",
+          "def verify_gmu_pool(" in verify_fd and 'GMU_POOL_MARKER = b"GMU Pool"' in verify_fd
+          and "GMU_POOL_BASE = 0xC8000000" in verify_fd and "GMU_POOL_BYTES = 0x02000000" in verify_fd
+          and "verify_gmu_pool(expanded)" in verify_fd)
+
     print()
     if FAILS:
         print("FAILED: %d check(s): %s" % (len(FAILS), ", ".join(FAILS)))

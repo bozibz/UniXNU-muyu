@@ -38,7 +38,7 @@ OPP / 固件 / DTB 事实喂给它、再把构建链接上。
 | `scripts/derive-muyu-gmu-inputs.py` | 从 muyu 自己的 `fw/stock/dtb_3.dtb` + `fw/android-harvest` + `scripts/data/adreno-profiles.json` 派生并记录一份自包含的 `scripts/data/muyu-gmu-inputs.json`（uke `uke-gpu-inputs.json` 的字段形状，纯 Python FDT 解析，不需要 `fdtget`） |
 | `scripts/data/muyu-gmu-inputs.json` | 派生结果：11 GPU OPP + off、2 GMU OPP + off、7 档带宽、19 条 RSC/PDC 写、37 个寄存器偏移、5 个窗口、SID、cmd-db、zap、BCM 策略、三个固件 pin（含 muyu 自己的 ZAP `463ba9b7…`） |
 | `scripts/prepare-muyu-gmu.py` | uke `prepare-uke-gmu.py` 构建模式的 muyu 版：核对 `board.toml [gpu]`、校验固件 pin（有文件就校验、没有就留弱符号）、生成 `build/sheng-gmu/{ShengGmuSource.h,ShengGmuVotesSource.h,ShengGmuCommandDbSource.h,muyu-gmu-report.json}`；`XNU_NATIVE_ADRENO != 1` 时 SKIP |
-| `scripts/check-muyu-gmu-port.py` | host 自检：跑一遍生成器并断言常量（chip id、窗口、池地址、OPP、BCM、cmd-db、驱动 profile、选择器/探针接线等 43 项） |
+| `scripts/check-muyu-gmu-port.py` | host 自检：跑一遍生成器并断言常量（chip id、窗口、池地址、OPP、BCM、cmd-db、驱动 profile、选择器/探针接线、GMU Pool 固件线接线等 46 项） |
 | `configs/muyu-gpu_defconfig` | `muyu-logo_defconfig` + `CONFIG_XNU_NATIVE_ADRENO=y`（非默认配置） |
 | `scripts/build-adreno740-accelerator.py` | uke 的 `AGXAccelerator` 分阶段构建脚本，原样拷入（已按 `UNIXNU_IPSW_BUILD` 区分 24A446 的 `IOAcceleratorES` 路径；`scripts/data/ioaccelerator-base-abi-24A446.json` 仍需在 CI 里用 `audit-target-accelerator-base.py` 生成） |
 | `scripts/build-native-adreno-kits.py` | 替换为 uke 版本（`kits/muyu`、`build/sheng-gmu/*.h`、`scripts/data/muyu-gmu-inputs.json`、`.cache/firmware/muyu-gpu`、哨兵 `MUYUFW_*`），把 GMU/SMMU/PM4 kit 与三块固件并入 `build/adreno740/libAdreno740.a` |
@@ -77,7 +77,7 @@ python scripts/derive-muyu-gmu-inputs.py --dtb <muyu dtb_3.dtb> ... \
 PASS: wrote scripts/data/muyu-gmu-inputs.json (11 GPU OPPs + off, 7 bandwidths, 19 RSC writes, 37 defines)
 
 python scripts/check-muyu-gmu-port.py
-PASS: 43 checks
+PASS: 46 checks
 
 # GPU 电源/时钟状态机 host 测试（MinGW gcc 16.2；无 ASan 运行时，去掉 -fsanitize 后编译运行）
 PASS: 5 GMU clock bring-up cases (Linux PLL/RCG/branch values and order, lock and update timeouts, running PLL, CX off)
@@ -156,6 +156,25 @@ PASS: 16 gated-sequence cases over a software register peer (mode gating, single
    `MemoryMapLib.c.bak-pre-gmu`，补丁存 `docs/uefi-muyu-gmu-pool.patch`）。
    - 为什么这样就够：muyu payload 没有 `/chosen/darwinboot-memory-excluded`，DarwinBoot 把窗口当成
      **单段 free memory**，任何 `Reserv` 条目都会把 free run 截断，窗口不会把 `0xc8000000..` 分给 XNU。
+   - **2026-12-16 更正：3.7 MB 的 `Mu-muyu.img` 是旧 M5 线（UEFI-only）镜像，不是 24A446 线用的 UEFI**。
+     用 `fastboot boot` 实测它停在 UniXNU 的 built-in configuration 菜单（`no boot entry found`）；原因是
+     本机 `D:\muyu-build\uefi-sheng` 只有裸 Mu-Silicium 树 + GMU Pool 改动，没有 24A446 固件线的那批补丁
+     （没有 `UNIXNUSEC` SEC entry-arg 标记、没有 OneCryptoBinDxe/OneCryptoLoaderDxe 模块，`verify-firmware-fd.py`
+     对本地 FD 会报缺模块）。24A446 的 104 MB 镜像（`m6f-touch-frame-24A446.img` 等，handoff 包 `02-固件镜像`）
+     里的 UEFI 是 `gzip(BootShim 112 B + FV 0x300000) + dtb`，由 `.github/workflows/build-muyu-firmware.yml`
+     在 macOS runner 上用固定 Mu-Silicium `30cadfb` 加全部 `patches/uefi/*.patch` 构建（含 SEC entry-arg、
+     kernel-tail-probe、OneCrypto 等）。
+   - **GMU Pool 已接进 24A446 固件构建线（2026-12-16）**：
+     - 新增 `patches/uefi/muyu-gmu-pool.patch`（对 `MemoryMapLib.c.bak-pre-gmu` 应用后与改好的
+       `MemoryMapLib.c` 逐字节一致，本地验证过）；
+     - `build-muyu-firmware.yml` 在 `Preserve the ABL boot inputs…` 之后、`Configure muyu` 之前新增
+       `Reserve the NativeAdreno GMU Pool in MemoryMapLib` 步骤应用该补丁并 grep 断言条目，产物元数据增加
+       `gmu_pool_patch_sha256` / `gmu_pool_range=0xc8000000:0x02000000`；
+     - `scripts/verify-firmware-fd.py` 新增 `verify_gmu_pool()`：要求 LZMA 展开的 FVMAIN 里同时出现
+       `GMU Pool` 字符串和 `<QQ>(0xc8000000, 0x02000000)` 描述符（本地重建 FD 上实测 45/45 命中）；
+       `test-verify-firmware-fd.py` 增加 3 个用例（共 18 项通过）。
+     - 还差：在 GitHub 上重跑 `build-muyu-firmware.yml` 拿到带 GMU Pool 的 FD，再用它替换 104 MB 镜像的
+       kernel 段（`gzip(BootShim+FV)+dtb` 并重算 v0 image ID）后 `fastboot boot` 上机确认内存图。
    - **本机重建方法**（2026-12-15 成功）：
      - 工具链：`CLANG_BIN=D:/Tools/android-ndk-r29/toolchains/llvm/prebuilt/windows-x86_64/bin/`（NDK
        clang 21，补了 `ld.lld.exe`→`lld-link.exe`、MinGW `mingw32-make.exe` + `libintl-8.dll` +

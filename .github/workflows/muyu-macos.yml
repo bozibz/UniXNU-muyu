@@ -118,9 +118,9 @@ jobs:
       DEVICE_REF: cdab482a3e4906f6e3e13d092000c7b8f14402f6
       LOGO_DEVICE_REF: 5068a49899d901b00728ced688a55a67b8c9f49b
       # muyu-gpu_defconfig: muyu-logo_defconfig + CONFIG_XNU_NATIVE_ADRENO (the GPU branch commit,
-      # including the GMU Pool UEFI patch, repack tool, the 49-check GPU port gate and the
-      # Sm8550Platform feed pin that the component preflight needs).
-      GPU_DEVICE_REF: 0e23299ef104c2c697b607c0388a3ba6d3738d8d
+      # including the GMU Pool UEFI patch, repack tool, the 49-check GPU port gate, the
+      # Sm8550Platform feed pin and the kernel_target.py override the archive builders need).
+      GPU_DEVICE_REF: 429f0b047bce543666841804b778a9e9eceb0be9
       GOP_REF: f3e29a2401cf1242b4e2eaf2b89ef2dd2fcacbaa
       DATA_SEED_REPOSITORY: ${{ github.repository }}
     steps:

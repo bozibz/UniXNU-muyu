@@ -285,6 +285,26 @@ PASS: 16 gated-sequence cases over a software register peer (mode gating, single
      （`ShengGmuColdStart`/`ShengGmuBuildStartup`/`ShengGmuCommandDbInputs`/`AdrenoFirmwarePlanGmu`/
      `ArmSmmu4KAttachStreams`/`ArmSmmu4KBindMmio`/`AdrenoPM4Type7`/`NativeAdrenoGmuContextBringup`）在对应
      源码中均有定义。bootstrap pass 的内核链接失败是预期的（只用于生成 compile records 与头文件，框架继续执行）。
+   - 第三轮失败（run 49787633866，`Build kernel`，2026-12-16）：`build-native-adreno-kits`（18 s）、
+     `build-muyu-gop-legacy-27`（11 s，含 uke `GpuPowerProbe.cpp`）与 `build-fileset-release-reference --lto`
+     全部通过，最后内核链接 9 个未定义符号：
+     - `GpuPowerProbe.o` 的 7 个：`native_adreno_accelerator_allocate`/`_instance_size`（staged accelerator，
+       `--no-accelerator` 未编）、`native_legacy_last_display_wait`、`native_audio_probe_stats`、
+       `native_keyboard_hid_stats`、`native_cpufreq_row`、`sheng_cpufreq_poll`（uke 兄弟探针归档里才有）；
+     - `libAdreno740.a` 的 2 个：`iokit_physical_descriptor_close_notify`（框架只在 `macos-27.3-26C5035r`
+       profile 序列里带 `gpupool-device-pager-close.patch`）与 `native_pmap_user_mappings`（uke 设备补丁
+       `patches/xnu/zzzz…uke-macos27-userland.patch` 里的 pmap 函数；两者都是 `weak_import` 且调用点有空指针
+       判断，按驱动注释的"无钩子"路径回退）。
+     修复：`scripts/build-muyu-gop-legacy-27.py` 的 `adreno_enabled` weak shim 段补齐这 9 个 weak 定义
+     （accelerator 返回 `nullptr`/`0` → `gpu-metal` 报 unsupported；`iokit_physical_descriptor_close_notify`
+     返回 `kIOReturnUnsupported` → pool view 不跟踪、页不回收；`native_pmap_user_mappings` 返回 0 →
+     不计数）；`check-muyu-gmu-port.py` 的 weak shim 检查同步扩到这些名字。后续要把这两个 XNU 补丁真正
+     移植进 24A446 序列（`patches/xnu-27/`），让 pool 页回收与 user-mapping 计数生效。
+   - **官方 FD 已产出**（run 49779906408 `build-muyu-uefi-fd` success，2026-12-16）：artifact
+     `muyu-uefi-fd-49779906408-1` → `SILICIUM_UEFI.fd`（3,145,728 B，sha256
+     `edc68526778475c37793fc49e7474f31dec8b4bc5493b1d74843cc4fb687b321`）、`boot/mu-muyu-uefi-boot.img`；
+     报告 `gmu_pool: marker 45 / descriptor 45 / 0xc8000000:0x02000000`，本地 `verify-firmware-fd.py` PASS。
+     已解到 `E:\muyu-work\tmp\fd-artifact-49779906408\m4-firmware-run-49779906408-1\`。
    - 本地 git 访问 GitHub 需要 `-c http.version=HTTP/1.1 -c http.sslBackend=openssl`（schannel 会断），
      git 在 `D:\tools\MinGit\cmd\git.exe`（不在 PATH）。
    编过之后再按 uke 的阶段顺序上机：GMU 冷启动 → GX 上电（muyu 17 线卡在这里）→ SMMU/CP/ring → 已知图像 → Metal。

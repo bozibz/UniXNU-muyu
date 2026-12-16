@@ -378,9 +378,14 @@ extern "C" uint64_t native_legacy_surface_allocation(OSObject *surface) {
 if adreno_enabled:
     # uke's GpuPowerProbe.cpp (compiled into this archive when CONFIG_XNU_NATIVE_ADRENO=y) imports these counters
     # and helpers from sibling probe archives the 24A446 display archive does not link (the 17-line
-    # HidInputProbe.cpp, ButtonProbeMuyu.cpp, CpuFreqProbe.cpp and BootProgress.c) and the driver trace stage
-    # variable uke's trace build defines. Weak definitions keep the probe linkable; a real definition elsewhere
-    # still wins.
+    # HidInputProbe.cpp, ButtonProbeMuyu.cpp, CpuFreqProbe.cpp, KeyboardProbe.cpp, UkeAudioProbe.cpp,
+    # LegacyDisplayProbe.cpp and BootProgress.c), the staged AGXAccelerator object
+    # (build-adreno740-accelerator.py, omitted by --no-accelerator) and the driver trace stage variable uke's
+    # trace build defines. The driver (libAdreno740.a) also asks the XNU patches gpupool-device-pager-close and
+    # zzzz...uke-macos27-userland (native_pmap_user_mappings) for two kernel hooks the 24A446 series does not
+    # carry. Weak definitions keep the kernel linkable; a real definition elsewhere still wins, and every use
+    # site is null-checked, so the stubs reproduce the drivers' documented "kernel without the hook" path
+    # (accelerator absent -> gpu-metal reports unsupported; pool views untracked; no user-mapping count).
     support_body += '''
 extern "C" {
 __attribute__((weak)) char boot_progress_ext[8][48];
@@ -392,6 +397,17 @@ __attribute__((weak)) volatile int32_t native_backlight_stats[16];
 __attribute__((weak)) volatile uint64_t native_bluetooth_stats[32];
 __attribute__((weak)) volatile uint32_t native_adreno_trace_stage;
 __attribute__((weak)) void sheng_cpufreq_probe(void) {}
+__attribute__((weak)) volatile uint64_t native_legacy_last_display_wait;
+__attribute__((weak)) volatile int32_t native_audio_probe_stats[8];
+__attribute__((weak)) volatile int32_t native_keyboard_hid_stats[6];
+__attribute__((weak)) char native_cpufreq_row[120];
+__attribute__((weak)) void sheng_cpufreq_poll(void) {}
+__attribute__((weak)) void *native_adreno_accelerator_allocate(void) { return nullptr; }
+__attribute__((weak)) unsigned native_adreno_accelerator_instance_size(void) { return 0; }
+__attribute__((weak)) kern_return_t iokit_physical_descriptor_close_notify(IOMemoryDescriptor *, void (*)(void *), void *) {
+    return kIOReturnUnsupported;
+}
+__attribute__((weak)) unsigned int native_pmap_user_mappings(unsigned int, void **, uint64_t *, char *) { return 0; }
 }
 '''
 support.write_text(support_body)

@@ -241,10 +241,14 @@ def main():
     votes_c = (ROOT / "package/ShengGmuVotes.c").read_text(encoding="utf-8")
     check("package/ShengGmuVotes.c is uke's (sheng_gmu_build_fail counter + ShengGmuPerfVote for DCVS)",
           "volatile uint32_t sheng_gmu_build_fail;" in votes_c and "unsigned ShengGmuPerfVote(unsigned perf,unsigned *bandwidth)" in votes_c)
-    check("build-muyu-gop-legacy-27.py defines weak shims for the probe's 17-line-only imports",
+    check("build-muyu-gop-legacy-27.py defines weak shims for the probe's 17-line-only imports and kernel hooks",
           all(name in gop_legacy for name in ("native_hid_input_events", "native_usb_stats", "native_buttons_stats",
                                                "native_backlight_stats", "native_bluetooth_stats",
-                                               "boot_progress_ext", "sheng_cpufreq_probe", "native_adreno_trace_stage")))
+                                               "boot_progress_ext", "sheng_cpufreq_probe", "native_adreno_trace_stage",
+                                               "native_legacy_last_display_wait", "native_audio_probe_stats",
+                                               "native_keyboard_hid_stats", "native_cpufreq_row", "sheng_cpufreq_poll",
+                                               "native_adreno_accelerator_allocate", "native_adreno_accelerator_instance_size",
+                                               "iokit_physical_descriptor_close_notify", "native_pmap_user_mappings")))
 
     # GMU Pool reservation reaches the real 24A446 firmware build line (build-muyu-firmware.yml + verify-firmware-fd.py)
     gmu_patch = ROOT / "patches/uefi/muyu-gmu-pool.patch"

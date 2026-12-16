@@ -270,6 +270,21 @@ PASS: 16 gated-sequence cases over a software register peer (mode gating, single
      的 `[[source]]`（`kind="kit"`、`git=UniXNU/UniXNU-sm8550-common.git`、`commit=a9f45dc…`、
      `path="kits/Sm8550Platform"`），让 sparse feed checkout 直接落在该子目录；本地用
      `E:\muyu-work\tmp\check_gpu_preflight.py` 对 18 个选中组件做了静态 preflight 模拟全部命中。
+   - 第二轮失败（run 49782484965，`Build kernel`，2026-12-16）：preflight 通过、`prepare-muyu-gmu.py` 与
+     `component-Adreno740`（`build-arm-driver.py Adreno740` 编译 `NativeAdrenoService.cpp` 并归档）都过，
+     在 `archive-14-build-native-adreno-kits` 报
+     `ImportError: cannot import name 'native_arguments' from 'kernel_target'`。原因：固定版框架的
+     `scripts/kernel_target.py`（1394 B）没有 `native_arguments()`，且 `DEPLOYMENT` 丢了 patch 位
+     （27.0.1 被折成 27.0.0，和 clang `LC_BUILD_VERSION` 的 minos 不一致）。修复：设备仓库新增
+     `scripts/kernel_target.py`（取自 `TongHuaQWQ/UniXNU@macos`，2518 B，带 `native_arguments` 去 bitcode
+     标志与 patch 位 `DEPLOYMENT`），树组装时设备 `scripts/` 最后拷贝会覆盖 base 的同名文件。
+     另注：`build-adreno740-accelerator.py`（uke 版）还 `import native_prelink`，固定版框架没有该模块；
+     本次 `--no-accelerator` 不跑它，以后开 accelerator 时要一并补。
+     本地静态核对：`E:\muyu-work\tmp\check_gpu_imports.py`（设备脚本覆盖 base 后的 import 全解析，仅剩
+     上述 `native_prelink`）；`build-native-adreno-kits.py` 归档后要求的 8 个符号
+     （`ShengGmuColdStart`/`ShengGmuBuildStartup`/`ShengGmuCommandDbInputs`/`AdrenoFirmwarePlanGmu`/
+     `ArmSmmu4KAttachStreams`/`ArmSmmu4KBindMmio`/`AdrenoPM4Type7`/`NativeAdrenoGmuContextBringup`）在对应
+     源码中均有定义。bootstrap pass 的内核链接失败是预期的（只用于生成 compile records 与头文件，框架继续执行）。
    - 本地 git 访问 GitHub 需要 `-c http.version=HTTP/1.1 -c http.sslBackend=openssl`（schannel 会断），
      git 在 `D:\tools\MinGit\cmd\git.exe`（不在 PATH）。
    编过之后再按 uke 的阶段顺序上机：GMU 冷启动 → GX 上电（muyu 17 线卡在这里）→ SMMU/CP/ring → 已知图像 → Metal。

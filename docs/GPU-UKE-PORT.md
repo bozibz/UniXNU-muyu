@@ -173,8 +173,13 @@ PASS: 16 gated-sequence cases over a software register peer (mode gating, single
      - `scripts/verify-firmware-fd.py` 新增 `verify_gmu_pool()`：要求 LZMA 展开的 FVMAIN 里同时出现
        `GMU Pool` 字符串和 `<QQ>(0xc8000000, 0x02000000)` 描述符（本地重建 FD 上实测 45/45 命中）；
        `test-verify-firmware-fd.py` 增加 3 个用例（共 18 项通过）。
-     - 还差：在 GitHub 上重跑 `build-muyu-firmware.yml` 拿到带 GMU Pool 的 FD，再用它替换 104 MB 镜像的
-       kernel 段（`gzip(BootShim+FV)+dtb` 并重算 v0 image ID）后 `fastboot boot` 上机确认内存图。
+     - 新增 `scripts/repack-muyu-uefi-boot.py`（配 `test-repack-muyu-uefi-boot.py`，3 项通过）：给定 24A446
+       v0 镜像和新的 `SILICIUM_UEFI.fd`，保留基线 BootShim 前缀/DTB/payload，替换 FV 并重算 v0 image ID；
+       已用 handoff 的 `m6e-baseline-24A446.img` 实测（自替换后大小仍为 104,767,488 B；换成本机带 GMU Pool
+       的 FD 后解压校验 `GMU Pool` 45 次命中、payload 与 DTB 逐字节一致）。
+     - 还差：在 GitHub 上重跑 `build-muyu-firmware.yml` 拿到带 GMU Pool 的 24A446 FD，然后
+       `python scripts/repack-muyu-uefi-boot.py m6e-baseline-24A446.img SILICIUM_UEFI.fd new.img`，
+       再 `fastboot boot new.img` 上机确认内存图里有 `GMU Pool` 预留段。
    - **本机重建方法**（2026-12-15 成功）：
      - 工具链：`CLANG_BIN=D:/Tools/android-ndk-r29/toolchains/llvm/prebuilt/windows-x86_64/bin/`（NDK
        clang 21，补了 `ld.lld.exe`→`lld-link.exe`、MinGW `mingw32-make.exe` + `libintl-8.dll` +

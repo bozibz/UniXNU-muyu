@@ -114,7 +114,7 @@ jobs:
       STEPS: ${{ inputs.steps }}
       SOURCE_REPOSITORY: Echo76945/UniXNU
       SOURCE_REF: 2c0b7ad6b07b9f64206991ee0647a29cb0ec7b0a
-      DEVICE_REPOSITORY: Echo76945/UniXNU-muyu
+      DEVICE_REPOSITORY: bozibz/UniXNU-muyu
       DEVICE_REF: cdab482a3e4906f6e3e13d092000c7b8f14402f6
       LOGO_DEVICE_REF: 5068a49899d901b00728ced688a55a67b8c9f49b
       # muyu-gpu_defconfig: muyu-logo_defconfig + CONFIG_XNU_NATIVE_ADRENO (the GPU branch commit,
@@ -142,7 +142,7 @@ jobs:
       - name: Check out the pinned device repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: Echo76945/UniXNU-muyu
+          repository: bozibz/UniXNU-muyu
           ref: ${{ steps.device-ref.outputs.revision }}
           path: device
           token: ${{ secrets.UNIXNU_DEVICE_TOKEN || github.token }}

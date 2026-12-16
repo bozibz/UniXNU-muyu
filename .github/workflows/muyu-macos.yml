@@ -117,8 +117,9 @@ jobs:
       DEVICE_REPOSITORY: Echo76945/UniXNU-muyu
       DEVICE_REF: cdab482a3e4906f6e3e13d092000c7b8f14402f6
       LOGO_DEVICE_REF: 5068a49899d901b00728ced688a55a67b8c9f49b
-      # muyu-gpu_defconfig: muyu-logo_defconfig + CONFIG_XNU_NATIVE_ADRENO (the GPU branch commit).
-      GPU_DEVICE_REF: 256a724f7b9f6b58fd62b160aa691d56200ae70a
+      # muyu-gpu_defconfig: muyu-logo_defconfig + CONFIG_XNU_NATIVE_ADRENO (the GPU branch commit,
+      # including the GMU Pool UEFI patch, repack tool and the 49-check GPU port gate).
+      GPU_DEVICE_REF: 9899ca98aa7ae7786cef83b8aa13c28097bc9ff3
       GOP_REF: f3e29a2401cf1242b4e2eaf2b89ef2dd2fcacbaa
       DATA_SEED_REPOSITORY: ${{ github.repository }}
     steps:

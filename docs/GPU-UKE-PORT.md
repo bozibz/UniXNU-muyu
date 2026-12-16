@@ -216,13 +216,15 @@ PASS: 16 gated-sequence cases over a software register peer (mode gating, single
    `gpu-addon=1` + owner trust cache。
 7. **CI 构建 + 上机（workflow 已接线，待推送触发）**：`.github/workflows/muyu-macos.yml` 已支持
    `defconfig=muyu-gpu_defconfig` + `steps=kernel`：
-   - 新增 `GPU_DEVICE_REF`（当前固定到 `256a724f7b9f6b58fd62b160aa691d56200ae70a`，含探针落地、`/chosen/gmu-memory` 选择器和 43 项检查），
+   - 新增 `GPU_DEVICE_REF`（当前固定到 `9899ca98aa7ae7786cef83b8aa13c28097bc9ff3`，含探针落地、`/chosen/gmu-memory` 选择器、GMU Pool 补丁/验证/repack 脚本和 49 项检查），
      `Select the pinned device revision` 在 `muyu-gpu_defconfig` 时选它；
    - `Check the inputs` 里先跑 `select-muyu-gpu-board.py --no-accelerator device/board.toml`，再跑
      `select-muyu-logo-board.py device/board.toml`（顺序见 §3.1），并要求 `steps=kernel`、不传 `ipsw_url`、
      有 `MUYU_DATA_SEED_PASSPHRASE`；
    - 新增步骤 `Check the Muyu GPU port inputs`：跑 `device/scripts/check-muyu-gmu-port.py` 和
      `device/scripts/check-gpu-power-host.py --cc clang`；
+   - `Report the runner toolchain` 的 logo/GPU 条件显式分组为 `logo || (gpu && kernel)`（原先靠 `||`/`&&`
+     同优先级从左到右求值，结果碰巧一致但不可读）；
    - 原 `muyu-logo_defconfig` 专属的步骤（GopFramebuffer 本地模块、显示 ABI 校验、触摸输入校验、
      `--local-module driver:GopFramebuffer=…` 构建、链接后验证、加密导出）全部对 `muyu-gpu_defconfig` 同样生效。
    本机没有 macOS/Xcode，GitHub token（`D:\muyu-build\.gh-token`）已过期，以上**还没有经过一次真实编译**。

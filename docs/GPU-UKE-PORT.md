@@ -355,6 +355,19 @@ PASS: 16 gated-sequence cases over a software register peer (mode gating, single
    编过之后再按 uke 的阶段顺序上机：GMU 冷启动 → GX 上电（muyu 17 线卡在这里）→ SMMU/CP/ring → 已知图像 → Metal。
    另：离线修补的 GMU Pool 镜像（`E:\muyu-work\out\muyu-gmu-pool-24A446.img`）已实测**能正常启动到锁屏**。
 
+   - 第七轮失败（run 50028268563，`Build kernel`，2026-12-17，head `2a1dd7e`/`GPU_DEVICE_REF=4cfde04`）：
+     链接仍成功，wrapper 被调用（`muyu-prelink: 6 chained import(s)`），但导入名全是乱码，随后
+     `ValueError: Chained bind to non-weak import '<乱码>'`（`scripts/muyu-prelink.py` 的 `fixups()`）。
+     原因：`parse_imports()` 把 `dyld_chained_import` 的位域写错了——32 位格式（1/2）应为
+     `lib_ordinal:8`（bits 0-7）、`weak_import:1`（**bit 8**）、`name_offset:23`（**`raw >> 9`**），
+     之前误按 `weak = bit 23`、`name_offset = raw & 0x7fffff` 解析，导致名称偏移错位、弱位误判。
+     修复：改正 format 1/2 的位域（format 3 的 `weak=bit16/name=raw>>32` 原本正确）；`fixups()` 打印
+     7 字段 header 便于诊断；新增 `split_references()` 包装，跳过落在 bind 站点上的 kind 2/13
+     split-segment 指针记录（避免 `relocate_native()` 的 "pointer disagrees with fixup" 误报）。
+     本地合成 Mach-O（format 1/2/3、非零 name_offset、weak/auth bind、强导入拒绝、普通 rebase）
+     与 m6e 真实 `kernel.macho`（191,912 fixups、imports=0）全过，`check-muyu-gmu-port.py`
+     52 项 PASS。
+
 ## 4. 风险
 
 - **OS ABI 不同**：uke 现在是 macOS 27.3（26C5035r），muyu 是 iPadOS 27.0.1（24A446）。内核侧驱动

@@ -51,13 +51,16 @@ def parse_imports(data, dataoff, imports_offset, symbols_offset, count, imports_
     result = []
     for index in range(count):
         if imports_format == 1:
+            # dyld_chained_import: lib_ordinal:8, weak_import:1 (bit 8), name_offset:23 (>> 9)
             raw, = struct.unpack_from('<I', data, table + 4 * index)
-            weak, name_at = bool((raw >> 23) & 1), raw & 0x7fffff
+            weak, name_at = bool((raw >> 8) & 1), raw >> 9
         elif imports_format == 2:
+            # dyld_chained_import_addend: same first word, followed by a 32-bit addend
             raw, _addend = struct.unpack_from('<II', data, table + 8 * index)
-            weak, name_at = bool((raw >> 23) & 1), raw & 0x7fffff
+            weak, name_at = bool((raw >> 8) & 1), raw >> 9
         elif imports_format == 3:
-            raw, = struct.unpack_from('<Q', data, table + 16 * index)
+            # dyld_chained_import_addend64: lib_ordinal:16, weak_import:1 (bit 16), name_offset:32 (>> 32)
+            raw, _addend = struct.unpack_from('<QQ', data, table + 16 * index)
             weak, name_at = bool((raw >> 16) & 1), raw >> 32
         else:
             raise ValueError(f'Unsupported chained fixup imports format {imports_format}')
@@ -78,6 +81,10 @@ def fixups(self):
         self.imports, self.bind_sites = [], {}
         return _original_fixups(self)
     _, starts_offset, imports_offset, symbols_offset, count, imports_format, symbols_format = header
+    header_key = ('header', dataoff, header)
+    if header_key not in _logged_imports:
+        _logged_imports.add(header_key)
+        print('muyu-prelink: chained fixups header %r' % (header,))
     imports = parse_imports(self.data, dataoff, imports_offset, symbols_offset, count,
                             imports_format, symbols_format)
     key = tuple(imports)
@@ -142,6 +149,26 @@ import fileset_match  # noqa: E402  (imported before emit_prelink.main picks it 
 import emit_prelink  # noqa: E402
 
 _original_relocate_native = fileset_layout.relocate_native
+_original_split_references = fileset_layout.split_references
+
+
+def split_references(image):
+    """split_references() without pointer records whose site is a weak bind.
+
+    ld64's split-segment table only describes references to image-local targets, so a bind
+    site should not appear there; if one is listed as a pointer record, skip it instead of
+    failing relocate_native()'s "pointer disagrees with fixup" check.
+    """
+    binds = getattr(image, 'bind_sites', {})
+    for kind, source_section, source_offset, target_section, target_offset in _original_split_references(image):
+        if kind in (2, 13) and binds:
+            source = image.sections[source_section - 1]['va'] + source_offset if source_section else image.base + source_offset
+            if source in binds:
+                continue
+        yield kind, source_section, source_offset, target_section, target_offset
+
+
+fileset_layout.split_references = split_references
 
 
 def relocate_native(data, layout):

@@ -368,6 +368,19 @@ PASS: 16 gated-sequence cases over a software register peer (mode gating, single
      与 m6e 真实 `kernel.macho`（191,912 fixups、imports=0）全过，`check-muyu-gmu-port.py`
      52 项 PASS。
 
+   - 第八轮失败（run 50036425383，`Build kernel`，2026-12-17，head `1fd0a49`/`GPU_DEVICE_REF=c357888`）：
+     位域修正生效，日志为纯文本：header `(0, 32, 1432, 1456, 6, 1, 0)`，6 个导入名解析正确，但全部
+     `weak_import=0`（`[strong]`）：`_native_pmap_user_mappings`、`_iokit_physical_descriptor_close_notify`、
+     `__GLOBAL__sub_I_NativeAdrenoAccelerator.cpp`、`_native_adreno_accelerator_allocate`、
+     `_native_adreno_accelerator_instance_size`、`_sheng_cpufreq_poll`——恰好是 weak shim 里以
+     `__attribute__((weak))` **定义**的 6 个符号。根因：ld64 对"引用同镜像内弱定义"不静态解析，而是写成
+     weak-lookup bind（lib_ordinal 0xFD，weak_import=0），运行时再查找弱定义；prelink 没有运行时查找，
+     必须静态绑到镜像内定义地址。修复（`scripts/muyu-prelink.py`）：`parse_imports()` 同时返回
+     lib_ordinal；`defined_symbols()` 从 LC_SYMTAB 的 N_SECT 符号建 name→VA 表；`fixups()` 把指向镜像内
+     定义的 bind 站点转成普通/带 PAC 元数据（auth、key、diversity、addrDiv 取自 bind 字）的指针条目，
+     只有**未定义**的 weak import（weak_import=1）才记入 `bind_sites` 清零，真正非弱导入仍报错；
+     合成测试新增弱定义解析与 auth 元数据用例、m6e 回归通过、52 项检查 PASS。
+
 ## 4. 风险
 
 - **OS ABI 不同**：uke 现在是 macOS 27.3（26C5035r），muyu 是 iPadOS 27.0.1（24A446）。内核侧驱动

@@ -245,11 +245,25 @@ def main():
           all(name in gop_legacy for name in ("native_hid_input_events", "native_usb_stats", "native_buttons_stats",
                                                "native_backlight_stats", "native_bluetooth_stats",
                                                "boot_progress_ext", "sheng_cpufreq_probe", "native_adreno_trace_stage",
-                                               "native_legacy_last_display_wait", "native_audio_probe_stats",
+                                               "native_legacy_last_display_wait", "native_legacy_direct",
+                                               "native_audio_probe_stats",
                                                "native_keyboard_hid_stats", "native_cpufreq_row", "sheng_cpufreq_poll",
                                                "native_adreno_accelerator_allocate", "native_adreno_accelerator_instance_size",
                                                "__GLOBAL__sub_I_NativeAdrenoAccelerator.cpp",
                                                "iokit_physical_descriptor_close_notify", "native_pmap_user_mappings")))
+    # The GPU kernel's unresolved weak references become ld64 weak binds in the chained-fixups
+    # imports table, which XnuPrelink's kc_image.py rejects. scripts/muyu-prelink.py (board.toml
+    # [kernel.prelink] tool) parses the imports, binds weak ones to null and runs emit_prelink.
+    prelink_tool = (ROOT / "scripts/muyu-prelink.py")
+    prelink_tool_text = prelink_tool.read_text(encoding="utf-8") if prelink_tool.is_file() else ""
+    board_text = (ROOT / "board.toml").read_text(encoding="utf-8")
+    check("board.toml [kernel.prelink] tool is scripts/muyu-prelink.py",
+          "\n[kernel.prelink]\n" in board_text
+          and 'tool = "scripts/muyu-prelink.py"' in board_text.split("\n[kernel.prelink]\n", 1)[1].split("\n[", 1)[0])
+    check("scripts/muyu-prelink.py parses chained imports, binds only weak imports to null and runs emit_prelink",
+          "def parse_imports(" in prelink_tool_text and "Chained bind to non-weak import" in prelink_tool_text
+          and "weak_bind_sites_zeroed" in prelink_tool_text and "emit_prelink.main()" in prelink_tool_text
+          and "kits/XnuPrelink" in prelink_tool_text)
     probe27_text = (ROOT / "package/LegacyDisplayProbe27.cpp").read_text(encoding="utf-8")
     check("with the Adreno driver linked the probe leaves GPU trace/fences and boot_log_export_put to their real owners",
           "#ifndef MUYU_NATIVE_ADRENO" in probe27_text and "-DMUYU_NATIVE_ADRENO=1" in gop_legacy

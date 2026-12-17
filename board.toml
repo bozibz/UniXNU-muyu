@@ -162,7 +162,10 @@ sha256 = "463ba9b7d2e3f03ac0e6fa6358bf9c886c689b43af14face6a734bf289439fb4"
 # <<< gpu table  # profile Adreno732 @ 22abfe46098e
 
 [kernel.prelink]
-tool = "kits/XnuPrelink/emit_prelink.py"
+# scripts/muyu-prelink.py is emit_prelink.py with weak-import support: the GPU kernel links
+# GpuPowerProbe.o, whose unresolved weak references ld records as weak binds (imports table);
+# the wrapper binds those sites to null and leaves the XnuPrelink pipeline unchanged.
+tool = "scripts/muyu-prelink.py"
 kernel = "build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped.noctf"
 # The 24A446 kernelcache, not 21H461: the fixtures the device archives bind against
 # (scripts/data/ipados-27.0.1-24A446/, scripts/check-ipados27-abi-fixtures.py) are keyed to it.

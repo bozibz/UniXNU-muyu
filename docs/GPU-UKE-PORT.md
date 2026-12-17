@@ -331,6 +331,25 @@ PASS: 16 gated-sequence cases over a software register peer (mode gating, single
        供 `NativeAdrenoPublish.o` 的 `weak_import` 解析。
      - `check-muyu-gmu-port.py` 增补第 50 项检查（`#ifndef MUYU_NATIVE_ADRENO`、两个编译宏、`BootLog.c`
        的强定义），本地 `PASS: 50 checks`。
+   - 第六轮失败（run 49813505316，`Build kernel`，2026-12-16，head `56b5b2e`/`GPU_DEVICE_REF=5be558f`）：
+     内核链接**成功**（`LD mach.development.bcm2837.unstripped.noctf` → `STRIP`/`LIBTOOL` 全过），
+     `build-fileset-release-reference --lto` 也过，失败点在 prelink：
+     `ValueError: Chained fixup imports are not supported`（`kits/XnuPrelink/kc_image.py:139`，由
+     `fileset_match.py:1013` 的 `native_image.fixups()` 抛出）。原因：`GpuPowerProbe.o` 里还有
+     **被实际引用但未定义**的弱符号（如 `native_legacy_direct[14]`，以及可能未被归档拉入的驱动成员），
+     ld64 在 `-fixup_chains` 下把未解析弱引用写成 chained-fixups **imports 表里的 weak bind**，
+     而 XnuPrelink（`kc_image.py`/`fileset_emit.py`）拒绝 imports 非零的镜像（Apple 原 kernelcache 与
+     此前的 logo 内核 imports 都是 0）。修复（两处）：
+     - `scripts/build-muyu-gop-legacy-27.py` weak shim 段补 `volatile uint32_t native_legacy_direct[14]`
+       的 weak 定义；
+     - 新增 `scripts/muyu-prelink.py`（设备脚本，树组装时拷进 `tree/scripts/`）并把 `board.toml`
+       `[kernel.prelink] tool` 从 `kits/XnuPrelink/emit_prelink.py` 改指向它：先解析 imports 表并拒绝任何
+       非弱导入（报符号名）；`kc_image.Image.fixups()` 把 arm64e bind 站点从 rebase 表里摘掉并记录到
+       `bind_sites`；`relocate_native()` 之后把这些站点写成 8 字节 0（等价于 dyld 把未找到的弱导入绑定为
+       NULL）；随后原样调用 `emit_prelink.main()`。`prelink.log` 会打印导入符号名与清零站点数，便于后续在
+       设备侧补齐。本地用合成 Mach-O 覆盖 imports_format 1/2/3、bind/auth_bind、强导入拒绝、普通 rebase
+       与 m6e 真实 kernelcache（191,912 个 fixups、imports=0 走原实现）全部通过；`check-muyu-gmu-port.py`
+       增补 2 项（共 52 项 PASS）。
    - 本地 git 访问 GitHub 需要 `-c http.version=HTTP/1.1 -c http.sslBackend=openssl`（schannel 会断），
      git 在 `D:\tools\MinGit\cmd\git.exe`（不在 PATH）。
    编过之后再按 uke 的阶段顺序上机：GMU 冷启动 → GX 上电（muyu 17 线卡在这里）→ SMMU/CP/ring → 已知图像 → Metal。

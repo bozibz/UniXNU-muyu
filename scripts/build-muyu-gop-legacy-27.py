@@ -398,6 +398,7 @@ __attribute__((weak)) volatile uint64_t native_bluetooth_stats[32];
 __attribute__((weak)) volatile uint32_t native_adreno_trace_stage;
 __attribute__((weak)) void sheng_cpufreq_probe(void) {}
 __attribute__((weak)) volatile uint64_t native_legacy_last_display_wait;
+__attribute__((weak)) volatile uint32_t native_legacy_direct[14];
 __attribute__((weak)) volatile int32_t native_audio_probe_stats[8];
 __attribute__((weak)) volatile int32_t native_keyboard_hid_stats[6];
 __attribute__((weak)) char native_cpufreq_row[120];

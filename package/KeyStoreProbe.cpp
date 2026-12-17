@@ -42,6 +42,20 @@ uint32_t native_aks_lock_state(void) {
     }
     return (uint32_t)cached;
 }
+// Stable identity for the owned AppleKeyStore's software key wrapping: the board's ADT
+// /chosen/unique-chip-id (8 bytes). The same identity at every boot, so keychain items wrapped in one
+// boot reopen on the next. This is a software identity, not hardware data protection.
+size_t native_aks_device_id(uint8_t *out, size_t capacity) {
+    if (!out || !capacity) return 0;
+    IORegistryEntry *chosen = IORegistryEntry::fromPath("/chosen", gIODTPlane);
+    if (!chosen) return 0;
+    OSData *data = OSDynamicCast(OSData, chosen->getProperty("unique-chip-id"));
+    size_t length = data ? data->getLength() : 0;
+    if (length && length <= capacity) memcpy(out, data->getBytesNoCopy(), length);
+    else length = 0;
+    OSSafeReleaseNULL(chosen);
+    return length;
+}
 static void aks_publish(void) {
     // Slot 0: counters; slot 1: selector:count tokens ('e' = the last answer was an error). Slots 2-3 belong to the Data store.
     char row[48];

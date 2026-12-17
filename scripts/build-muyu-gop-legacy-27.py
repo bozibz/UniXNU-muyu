@@ -417,6 +417,20 @@ __attribute__((weak)) unsigned int native_pmap_user_mappings(unsigned int, void 
 '''
 support.write_text(support_body)
 compile_cpp(support, OUT / 'LegacyDisplaySupport27.o')
+# Owned AppleKeyStore: the board's KeyStoreProbe.cpp (sheng-aks=1 / offline-key-events=1) plus the
+# AppleKeyStoreState component driver the component:AppleKeyStoreState archive already built. Without
+# them 24A446 has no AppleKeyStore service, libaks cannot answer "no passcode", and SpringBoard stops
+# at an "Enter Passcode" screen nobody can pass.
+keystore_source = source.with_name('KeyStoreProbe.cpp')
+keystore_obj = OUT / 'KeyStoreProbe.o'
+compile_cpp(keystore_source, keystore_obj)
+keyevents_source = ROOT / 'drivers/AppleKeyStoreState/NativeKeyStoreEvents.cpp'
+keyevents_obj = ROOT / 'build/native-keystore-events/AppleKeyStoreState.o'
+require(keyevents_source.is_file() and keyevents_obj.is_file(),
+        'Missing the AppleKeyStoreState component build (component:AppleKeyStoreState must run before the display archive)')
+keyevents_late = OUT / 'AppleKeyStoreState.late.o'
+run([objcopy, '--remove-section=__DATA,__mod_init_func',
+     '--globalize-symbol=__GLOBAL__sub_I_NativeKeyStoreEvents.cpp', keyevents_obj, keyevents_late])
 process_record = json.loads((ROOT / 'build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/startup.o.json').read_text().strip().rstrip(','))
 process_sources = [source.with_name(name) for name in ('BootProcessProbe.c', 'BootUiTraceProbe.c')]
 process_objects = [OUT / src.with_suffix('.o').name for src in process_sources]
@@ -562,9 +576,11 @@ if adreno_enabled:
 archive = OUT / 'libNativeLegacyDisplay.late.a'
 archive.unlink(missing_ok=True)
 run(['xcrun', 'ar', 'rcs', archive, late, OUT / 'original-bindings.o', OUT / 'original-addresses.o',
-     OUT / 'LegacyDisplayProbe.o', OUT / 'LegacyDisplaySupport27.o', gop_late, *process_objects, s0_object, buttons_late, *hid_objects, *touch_objects,
+     OUT / 'LegacyDisplayProbe.o', OUT / 'LegacyDisplaySupport27.o', keystore_obj, keyevents_late,
+     gop_late, *process_objects, s0_object, buttons_late, *hid_objects, *touch_objects,
      *([adreno_obj] if adreno_enabled else [])])
-for obj_path in (late, OUT / 'LegacyDisplayProbe.o', OUT / 'LegacyDisplaySupport27.o', gop_late, *process_objects, s0_object, buttons_late, *touch_objects,
+for obj_path in (late, OUT / 'LegacyDisplayProbe.o', OUT / 'LegacyDisplaySupport27.o', keystore_obj, keyevents_late,
+                 gop_late, *process_objects, s0_object, buttons_late, *touch_objects,
                  *([adreno_obj] if adreno_enabled else [])):
     check_object(obj_path.read_bytes(), obj_path.name)
 sources = [p for p in (ROOT / 'drivers/GopFramebuffer').iterdir() if p.suffix in ('.h', '.cpp')]
@@ -572,6 +588,7 @@ sources.append(staged_source)
 sources.extend((source, support, ABI_PATH, Path(__file__).resolve(), ROOT / 'scripts/build-arm-driver.py',
                 ROOT / STAGING_HELPER))
 sources.extend((source.with_name('BootProgressCore.h'), source.with_name('BootProgressDisplay.h'), ROOT / 'scripts/Font.h'))
+sources.extend((keystore_source, keyevents_source))
 sources.extend((*process_sources, source.with_name('BootUiTraceCore.h'), source.with_name('BootUiTraceDetails.h')))
 sources.extend(source.with_name(name) for name in ('SmpS0Probe.c', 'SmpS0Probe.h'))
 sources.extend((buttons_source, buttons_source.with_name('Buttons27Core.h'), buttons_source.with_name('BootResetCore.h'),

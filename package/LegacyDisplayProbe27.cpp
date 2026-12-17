@@ -37,6 +37,10 @@ extern "C" bool muyu_touch27_status(char *, size_t, unsigned);
 // CONFIG_XNU_NATIVE_ADRENO=y links the Adreno 740 driver (build-muyu-gop-legacy-27.py). Weak, so a display
 // build without the driver keeps linking and starts nothing.
 extern "C" void sheng_gpu_power_probe(void) __attribute__((weak_import));
+// Owned AppleKeyStore (package/KeyStoreProbe.cpp + the AppleKeyStoreState component driver). With
+// offline-key-events=1 and sheng-aks=1 it answers libaks' state queries as "no keybag, no passcode";
+// without it 24A446 has no AppleKeyStore and SpringBoard asks for a passcode nobody can enter.
+extern "C" void native_keystore_probe(void);
 // The board archive uses IOKit flags, which hide this kernel-private declaration.
 extern "C" void thread_terminate_self(void);
 static IOService *pendingLegacyDisplay;
@@ -1174,6 +1178,7 @@ void native_legacy_display_probe(void) {
 }
 void native_legacy_display_late_probe(void);
 void native_legacy_display_late_probe(void) {
+    native_keystore_probe();
     if (!native_legacy_stage) return;
     // Default-off GPU bring-up: inert unless the gpu-power/sheng-gpu-power boot argument is present, and
     // only defined when the Adreno 740 driver archive is linked (see the weak declaration above).

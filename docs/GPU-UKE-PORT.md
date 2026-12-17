@@ -381,6 +381,63 @@ PASS: 16 gated-sequence cases over a software register peer (mode gating, single
      只有**未定义**的 weak import（weak_import=1）才记入 `bind_sites` 清零，真正非弱导入仍报错；
      合成测试新增弱定义解析与 auth 元数据用例、m6e 回归通过、52 项检查 PASS。
 
+   - 首次上机（2026-12-17 20:46，镜像 run 50042830099 / `gpu-observe-50042830099\m6f-gpu-observe-24A446.img`，
+     sha `98a6efd0…`，`gpu-power=9`）：成功到桌面/锁屏；GPU 日志（照片存
+     `E:\muyu-work\out\gpu-bringup-20261217\`）：
+     - `B s7 st0 k0/0 i5511 p5w13r1e1 r4w2v1`：GMU SMMU 上下文 Ready；
+     - `C s7 f0 l2 u2/1 p00000005 o1 h505 g303`：GMU 时钟树 bring-up 成功；
+     - `GPU m9 io=0 pw11 G1/0/0/0`、`D v1 m0c0330db p0 s0 x0 G1/0/0/0`：GMU 复位/idle、AOP command DB
+       解析与 HFI 启动表构建成功；
+     - 最后 `S nolink`：CI 无 `.cache/firmware/muyu-gpu`，三个固件槽只有哨兵、`_size=0`。
+   - 本地固件注入：`scripts/build-native-adreno-kits.py` 在无固件时发射 `__DATA_CONST,__const` 槽
+     （`MUYUFW_GMU_SLOT0 @0xe9e000`、`MUYUFW_SQE_SLOT0 @0xeb2000`、`MUYUFW_ZAP_SLOT0 @0xec3000`；
+     布局 17B 哨兵+零填充到 bytes+1，`_size` quad 在 `align8(start+bytes+1)`）。本地副本
+     `E:\muyu-work\tmp\prepare-muyu-gpu-observe.py` 加 `--inject-firmware ROLE=PATH`：在 CI 验证后、封签前
+     写入 `gen71100_gmu.bin`（80680 B sha `435c7bac…`）与 `gen71100_sqe.fw`（66036 B sha `b6df660d…`）
+     并写 `_size`；ZAP 本地缺（12088 B sha `463ba9b7…`），`zapAndSecure` 以 `z=-1` 快速跳过。
+   - 第二次上机（2026-12-17 21:03，`gpu-observe-50042830099-fw\m6f-gpu-observe-fw-24A446.img`，
+     sha `56856859…`）：**GMU 冷启动 → GX → GPU SMMU/SQE/ring/CP 全链成功**：
+     - `GPU m7 G1/0/0/0>G0/1/0/1`、`P0 g0 k0 e0 t0 n0 … s0 h0 r0`、`S0 ph7 h1 f100 H1 r11 a0 c1 v0 p25`：
+       固件加载/哈希/CM3/HFI 握手成功；
+     - `X v0/0 o3 x3>0 c0022280 R00000001 H0`：GX 上电；
+     - `Q step 1..7` → `Q s7 st0 k0/0 p5e1 r4v1 n1`：GPU 自身 SMMU 上下文/缓冲区成功；
+     - `C6 sent …` → `C10ok R1 I100000 F0 r1c/1c m1c/2 s400`：CP_ME_INIT 与 CP_MEM_WRITE 被 GPU
+       执行并回写 scratch（`0x5e9a740`）；
+     - 之后心跳 `H0/H2/…/H12 R1 I0 F0 r3c/3c f7 g1 s400 G0 q5 u0` 稳定，系统正常到锁屏
+       （`desktop-2.jpg`），`R/W` 探针读写测试与 `P published (console skipped)` 正常。
+     剩余：ZAP 固件（退出 secure mode）与 accelerator/Metal 发布路径（`gpu-metal=1/2`，需去掉
+     `--no-accelerator`、补 `native_prelink`、生成 24A446 `ioaccelerator-base-abi`）。
+
+### 3.9 锁屏 “Enter Passcode” 消失：把自研 AppleKeyStore 链入 24A446 内核（2026-12-17）
+
+上机到锁屏后，屏幕停在 “Enter Passcode / iPad requires your passcode after restarting”，密码键盘
+无人能输入。根因不是 Data seed，而是 **24A446 的 muyu-gpu 内核根本没有链入自研 AppleKeyStore**：
+
+- 第 9 轮产物 `kernel.macho` 中 `sheng-aks` / `AppleKeyStoreState` / `NativeKeyStoreEvents` /
+  `native_keyevents` / `native_keystore` / `native_aks` 全部 0 次；`AppleKeyStore` 38 次全是原生 kext
+  字符串。`board.toml` 的 `sheng-aks=1`、`sheng-aks-sls=0` 因此空转。
+- libaks 拿不到 `AppleKeyStore` 服务，判定设备有密码，PreBoard/SpringBoard 要求输入密码。
+- 17 线能到桌面是因为 `LegacyDisplayProbe.cpp` 的 late probe 调用了 `native_keystore_probe()`，且
+  `build-native-legacy-display.py` 把 `KeyStoreProbe.cpp` 与 `AppleKeyStoreState` 组件编进 display archive，
+  boot args 带 `offline-key-events=1`；27 线的 `LegacyDisplayProbe27.cpp` 与
+  `build-muyu-gop-legacy-27.py` 三样都没有。
+
+修复（本轮）：
+
+- `package/KeyStoreProbe.cpp`：补 `native_aks_device_id()`，从 ADT `/chosen/unique-chip-id`（8 字节）
+  取稳定的软件包装身份，跨重启不变以保住 keychain（软件身份，不是硬件数据保护）。
+- `package/LegacyDisplayProbe27.cpp`：`native_legacy_display_late_probe()` 开头调用
+  `native_keystore_probe()`（`native_keyevents_probe()` 在 `offline-key-events=1` 时注册 `AppleKeyStore`
+  IOService，按 `sheng-aks=1` 对 libaks 如实回答“无 keybag、无密码、未锁定”）。
+- `scripts/build-muyu-gop-legacy-27.py`：把 `kits/muyu/KeyStoreProbe.cpp` 与
+  `component:AppleKeyStoreState` 产出的 `build/native-keystore-events/AppleKeyStoreState.o`
+  （objcopy 去 `__DATA,__mod_init_func`、globalize `__GLOBAL__sub_I_NativeKeyStoreEvents.cpp`）
+  编进 `libNativeLegacyDisplay.late.a`；`component:AppleKeyStoreState` 在 archives 顺序上先于
+  display archive。
+- 组镜像时追加 boot arg `offline-key-events=1`（`prepare-muyu-gpu-observe.py --extra-arg`，现有
+  payload 的 `unixnu.toml` 两个入口都没有它；`sheng-aks=1` / `sheng-aks-sls=0` 已在）。这不是禁用
+  bootargs，只是打开 keystore 服务的开关。
+
 ## 4. 风险
 
 - **OS ABI 不同**：uke 现在是 macOS 27.3（26C5035r），muyu 是 iPadOS 27.0.1（24A446）。内核侧驱动

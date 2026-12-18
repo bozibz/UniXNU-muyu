@@ -260,8 +260,10 @@ static void trace_snapshot(unsigned seconds, bool main_only) {
  bt_main_role_rows(&published_main[2],2,boot_ui_trace_extra_rows);
 #if defined(MUYU_LINK_BOOT_UI_TRACE)
  if(main_only) {
-  if(ui_history_count)bt_ui_history_rows(ui_history,ui_history_count,boot_ui_workloop_rows);
-  else bt_workloop_rows(published_workloops,published_workloop_passes,boot_ui_workloop_rows);
+  // The workloop/dependency rows name the service that blocks lsd; fall back
+  // to the UI history rows only when no lsd wait pass was captured.
+  if(published_workloop_passes)bt_workloop_rows(published_workloops,published_workloop_passes,boot_ui_workloop_rows);
+  else if(ui_history_count)bt_ui_history_rows(ui_history,ui_history_count,boot_ui_workloop_rows);
   for(unsigned i=0;i<BT_MCM_COUNT;++i) {
    const char *target=i==0?"containermanagerd":"containermanagerd_system";
    if(strcmp(published_names[0],"lsd"))muyu_logo_container_rows[i][0]=0;

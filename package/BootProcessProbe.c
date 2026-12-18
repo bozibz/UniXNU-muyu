@@ -38,8 +38,11 @@ static char capture_rows[10][120],published_rows[10][120];
 static unsigned capture_seen,capture_passes,published_passes,published_seen,publish_lock;
 static unsigned chrono_focus_initialized;
 static char focus_name[32],focus2_name[32],focus3_name[32],focus4_name[32];
-static unsigned trace_slot[10]={0,1,1};
-static const char *targets[]={"launchd","backboardd","SpringBoard","PreBoard","runningboardd","lsd","keybagd","cfprefsd","containermanagerd","kernel_task"};
+static unsigned trace_slot[10]={0,1,1,1};
+// Slot 3 is traced as role 2 (lsd) so the panel can show its wait stack next to
+// the peer name resolved for SpringBoard. The extra daemons replace the unused
+// PreBoard/runningboardd/keybagd rows.
+static const char *targets[]={"launchd","backboardd","SpringBoard","lsd","iconservicesagent","PosterBoard","containermanagerd","containermanagerd_system","cfprefsd","kernel_task"};
 static int selected(proc_t p,void *arg) {
  (void)arg;
  const char *name=proc_best_name(p);
@@ -54,7 +57,7 @@ static int capture(proc_t p,void *arg) {
  if(index==10)return PROC_RETURNED;
  task_t task=proc_task(p);
  if(!task || !task_lock_try(task)) {
-  snprintf(capture_rows[index],120,"%.18s p%d task unavailable/busy",name,proc_pid(p));return PROC_RETURNED;
+  snprintf(capture_rows[index],120,"%.24s p%d task unavailable/busy",name,proc_pid(p));return PROC_RETURNED;
  }
  unsigned count=0,running=0,waiting=0,busy=0,state=0,sampled=0;int priority=0;
  uint64_t wait=0,continuation=0,userPC=0;
@@ -75,7 +78,7 @@ static int capture(proc_t p,void *arg) {
   thread_unlock(thread);ml_set_interrupts_enabled(irq);
  }
  unsigned total=(unsigned)task->thread_count,slide=task->task_shared_region_slide;task_unlock(task);
- snprintf(capture_rows[index],120,"%.15s p%d n%u r%u w%u b%u t%u s%x/%d W%llx C%llx U%llx +%x",
+ snprintf(capture_rows[index],120,"%.24s p%d n%u r%u w%u b%u t%u s%x/%d W%llx C%llx U%llx +%x",
   targets[index],proc_pid(p),total,running,waiting,busy,sampled,state,priority,wait,continuation,userPC,slide);
  if(trace_slot[index] && BOOT_UI_AVAILABLE(boot_ui_trace_task))boot_ui_trace_task(task,index,proc_pid(p),name,slide,p);
  capture_seen=capture_seen+1;return PROC_RETURNED;
@@ -112,7 +115,7 @@ void boot_process_capture(void) {
   }
   chrono_focus_initialized=1;
  }
- for(unsigned i=0;i<10;++i)snprintf(capture_rows[i],120,"%.17s: absent from this process pass",targets[i]);
+ for(unsigned i=0;i<10;++i)snprintf(capture_rows[i],120,"%.24s: absent from this process pass",targets[i]);
  capture_seen=0;
  if(BOOT_UI_AVAILABLE(boot_ui_trace_begin))boot_ui_trace_begin();
  // No waiting for exec/exit transitions; callouts run outside proc_list_lock.

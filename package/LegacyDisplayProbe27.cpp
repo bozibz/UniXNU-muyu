@@ -111,6 +111,7 @@ void boot_ui_trace_main_snapshot(void);
 void muyu_logo_prepare_ui_sample(unsigned, unsigned, unsigned, unsigned);
 extern char boot_process_rows[10][120];
 extern char boot_ui_trace_rows[14][120], boot_ui_trace_label[120];
+extern char boot_ui_trace_extra_rows[7][120];
 extern char boot_ui_workloop_rows[15][120];
 extern char muyu_logo_container_rows[2][120];
 extern volatile unsigned boot_process_passes, boot_process_busy;
@@ -181,6 +182,23 @@ static void logoProcessWorker(void *, wait_result_t) {
     thread_terminate_self();
 }
 
+static void displaySelectorRow(char *out, size_t cap, const char *prefix, const unsigned *indices, unsigned count) {
+    if (!cap) return;
+    size_t used = (size_t)snprintf(out, cap, "%s", prefix);
+    if (used >= cap) used = cap - 1;
+    for (unsigned k = 0; k < count && used + 1 < cap; ++k) {
+        const auto &method = displayMethods[indices[k]];
+        const unsigned returned = __atomic_load_n(&method.returned, __ATOMIC_ACQUIRE);
+        const int written = snprintf(out + used, cap - used, " %u:%u/%u/%u/%x", displaySelectors[indices[k]],
+                 __atomic_load_n(&method.entered, __ATOMIC_RELAXED), returned,
+                 __atomic_load_n(&method.failed, __ATOMIC_RELAXED),
+                 __atomic_load_n(&method.lastError, __ATOMIC_RELAXED));
+        if (written < 0) break;
+        used += (size_t)written;
+        if (used >= cap) { used = cap - 1; break; }
+    }
+}
+
 static void drawLogoDetails(bp_display &panel) {
     const auto display = reinterpret_cast<const unsigned char *>(activeLegacyDisplay);
     uint32_t requested = 0, powered = 0;
@@ -190,34 +208,39 @@ static void drawLogoDetails(bp_display &panel) {
     memcpy(&current, display + kLegacyCurrentSwap, sizeof(current));
     memcpy(&pending, display + kLegacyPendingHead, sizeof(pending));
     memcpy(&vsync, display + kLegacyVsyncClients, sizeof(vsync));
-    char row[BP_COLS];
-    snprintf(row, sizeof(row), "24A446 UI trace: requested=%u powered=%u current=%u pending=%u vsync-client=%u",
-             requested, powered, unsigned(current != 0), unsigned(pending != 0), unsigned(vsync != 0));
-    bp_line_bg(&panel, 6, row, 0x00ffffff, 0x00202020);
-    snprintf(row, sizeof(row), "IOMFB calls: enter/return/fail/last error");
-    bp_line_bg(&panel, 7, row, 0x00ffffff, 0x00202020);
-    for (unsigned i = 0; i < sizeof(displaySelectors) / sizeof(displaySelectors[0]); ++i) {
-        const auto &method = displayMethods[i];
-        const unsigned returned = __atomic_load_n(&method.returned, __ATOMIC_ACQUIRE);
-        snprintf(row, sizeof(row), "selector %u: %u/%u/%u/0x%x", displaySelectors[i],
-                 __atomic_load_n(&method.entered, __ATOMIC_RELAXED), returned,
-                 __atomic_load_n(&method.failed, __ATOMIC_RELAXED),
-                 __atomic_load_n(&method.lastError, __ATOMIC_RELAXED));
-        bp_line_bg(&panel, 8 + i, row, 0x00ffffff, 0x00202020);
-    }
     boot_process_snapshot();
     boot_ui_trace_main_snapshot();
-    snprintf(row, sizeof(row), "Process snapshots=%u capture-busy=%u", unsigned(boot_process_passes),
-             __atomic_load_n(&boot_process_busy, __ATOMIC_ACQUIRE));
-    bp_line_bg(&panel, 13, row, 0x00ffffff, 0x00202020);
+    char row[BP_COLS];
+    snprintf(row, sizeof(row),
+             "24A446 UI trace: requested=%u powered=%u current=%u pending=%u vsync-client=%u snapshots=%u busy=%u",
+             requested, powered, unsigned(current != 0), unsigned(pending != 0), unsigned(vsync != 0),
+             unsigned(boot_process_passes), __atomic_load_n(&boot_process_busy, __ATOMIC_ACQUIRE));
+    bp_line_bg(&panel, 6, row, 0x00ffffff, 0x00202020);
+    // Compact selector counters so rows 9-13 can carry extra process snapshots.
+    static const unsigned selectorRowA[] = {0, 1, 2}, selectorRowB[] = {3, 4};
+    displaySelectorRow(row, sizeof(row), "IOMFB e/r/f/last", selectorRowA, 3);
+    bp_line_bg(&panel, 7, row, 0x00ffffff, 0x00202020);
+    displaySelectorRow(row, sizeof(row), "IOMFB", selectorRowB, 2);
+    bp_line_bg(&panel, 8, row, 0x00ffffff, 0x00202020);
+    // Wait targets and related daemons: lsd first (traced as role 2), then the
+    // icon, poster and container services. Row 47 carries cfprefsd.
+    static const unsigned extraProcesses[] = {3, 4, 5, 6, 7};
+    for (unsigned i = 0; i < sizeof(extraProcesses) / sizeof(extraProcesses[0]); ++i)
+        bp_line_bg(&panel, 9 + i, boot_process_rows[extraProcesses[i]], 0x00ffffff, 0x00202020);
     for (unsigned i = 0; i < 3; ++i) {
         const char *text = i < 2 && muyu_logo_container_rows[i][0] ? muyu_logo_container_rows[i] : boot_process_rows[i];
         bp_line_bg(&panel, 14 + i, text, 0x00ffffff, 0x00202020);
     }
+    bp_line_bg(&panel, 47, boot_process_rows[8], 0x00ffffff, 0x00202020);
     bp_line_bg(&panel, 17, boot_ui_trace_label, 0x00ffffff, 0x00202020);
     for (unsigned i = 0; i < 14; ++i) bp_line_bg(&panel, 18 + i, boot_ui_trace_rows[i], 0x00ffffff, 0x00202020);
+    // Spare workloop/UI-history rows show role 2 (lsd) MAIN rows when sampled.
+    unsigned extra = 0;
     for (unsigned i = 0; i < sizeof(boot_ui_workloop_rows) / sizeof(boot_ui_workloop_rows[0]); ++i) {
-        bp_line_bg(&panel, 32 + i, boot_ui_workloop_rows[i], 0x00ffffff, 0x00202020);
+        const char *text = boot_ui_workloop_rows[i];
+        if (!text[0] && extra < sizeof(boot_ui_trace_extra_rows) / sizeof(boot_ui_trace_extra_rows[0]))
+            text = boot_ui_trace_extra_rows[extra++];
+        bp_line_bg(&panel, 32 + i, text, 0x00ffffff, 0x00202020);
     }
 }
 

@@ -19,6 +19,7 @@ struct bt_entry {
  int peer;unsigned peer_code;
  unsigned index,count,error,state,hint;
  char role;
+ char peer_name[24];
 };
 struct bt_groups {struct bt_entry entries[BT_MAX_GROUPS];unsigned count,threads,read_failures;};
 typedef int (*bt_reader)(void *,uint64_t,void *,unsigned);

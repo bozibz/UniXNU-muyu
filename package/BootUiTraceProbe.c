@@ -32,14 +32,15 @@ static char draft_names[BT_ROLES][32],published_names[BT_ROLES][32];
 static unsigned draft_pid[BT_ROLES],published_pid[BT_ROLES],draft_slide[BT_ROLES],published_slide[BT_ROLES];
 static unsigned draft_busy,published_busy,draft_omitted,published_omitted;
 char boot_ui_trace_rows[BT_ROWS][120],boot_ui_trace_label[120];
+char boot_ui_trace_extra_rows[7][120];
 unsigned boot_ui_trace_ready,boot_ui_trace_groups,boot_ui_trace_threads,boot_ui_trace_pages;
 volatile unsigned boot_ui_trace_phase,boot_ui_trace_index;
 
 struct proc;
+extern void proc_name(int,char *,int);
 #if defined(MUYU_LINK_BOOT_UI_TRACE)
 extern int muyu_workloop_snapshot(struct proc *,uint64_t,uint64_t *,uint64_t *,unsigned *);
 extern int muyu_linked_workloop_identity(struct knote *,uint64_t *);
-extern void proc_name(int,char *,int);
 static uint64_t sampled_tid[BT_MAX_THREADS];
 static struct bt_workloop_pass draft_workloops,published_workloops[BT_WL_PASSES];
 static unsigned published_workloop_passes;
@@ -120,13 +121,18 @@ static int read_user(void *context,uint64_t address,void *bytes,unsigned size) {
  return vm_map_read_user((vm_map_t)context,address,bytes,size)!=KERN_SUCCESS;
 }
 static void lookup_peer(struct bt_entry *e,ipc_space_t space) {
- e->peer=-1;e->peer_code=1;
+ e->peer=-1;e->peer_code=1;e->peer_name[0]=0;
  if(e->trap!=UINT64_MAX-46)return;
  e->peer_code=2;if(!(unsigned)e->regs[3])return;
  e->peer_code=3;if(!space)return;
  ipc_port_t port=IP_NULL;e->peer_code=4;
  if(ipc_port_translate_send(space,(unsigned)e->regs[3],&port)!=KERN_SUCCESS)return;
  e->peer=ipc_port_get_receiver_task_locked(port,NULL);e->peer_code=(e->regs[1]&1)?0:5;ip_mq_unlock(port);
+#if defined(MUYU_LINK_BOOT_UI_TRACE)
+ // Resolve the receiver task to its process name outside the port lock. The
+ // name is only a sampled label; pid matching in the panel remains primary.
+ if(e->peer>0)proc_name(e->peer,e->peer_name,sizeof(e->peer_name));
+#endif
 }
 void boot_ui_trace_task(task_t task,unsigned index,int pid,const char *name,unsigned slide,struct proc *proc) {
 #if !defined(MUYU_LINK_BOOT_UI_TRACE)
@@ -249,6 +255,9 @@ static void trace_snapshot(unsigned seconds, bool main_only) {
  unsigned page=main_only && main_pages ? groups_pages : (seconds/8)%pages;
  if(page>=groups_pages)bt_main_rows(published_main,(page-groups_pages)*2,boot_ui_trace_rows);
  else bt_rows(&published,page,boot_ui_trace_rows);
+ // Role 2 (the third traced slot, lsd in the default layout) is shown in the
+ // spare rows of the workloop block so it does not displace backboardd/SpringBoard.
+ bt_main_role_rows(&published_main[2],2,boot_ui_trace_extra_rows);
 #if defined(MUYU_LINK_BOOT_UI_TRACE)
  if(main_only) {
   if(ui_history_count)bt_ui_history_rows(ui_history,ui_history_count,boot_ui_workloop_rows);

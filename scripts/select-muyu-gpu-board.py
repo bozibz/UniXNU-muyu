@@ -9,7 +9,7 @@ select-muyu-logo-board.py:
     python3 device/scripts/select-muyu-gpu-board.py device/board.toml
 
 It adds to [components] include:  Adreno740, AdrenoMetal, AdrenoFirmware, AdrenoPM4,
-ArmSmmu4K, AirNir
+ArmSmmu4K, AirNir, Sm8550Platform
 inserts into [kernel] archives, in this order, before build-fileset-release-reference.py:
 
     prepare-muyu-gmu.py            build/sheng-gmu/{ShengGmuSource,ShengGmuVotesSource,
@@ -49,7 +49,14 @@ from pathlib import Path
 import re
 import tomllib
 
-COMPONENTS = ('Adreno740', 'AdrenoMetal', 'AdrenoFirmware', 'AdrenoPM4', 'ArmSmmu4K', 'AirNir')
+# Sm8550Platform is a core-catalog kit that Adreno740 depends on. Even though the
+# muyu build compiles the GMU/SMMU sources from the sm7675 feed (build-adreno740-kits.py),
+# the core's build-input preflight checks Adreno740's declared dependency and requires this
+# kit's source_files (ShengGmu.c, ShengGpuSmmu.c, ShengGmuCommandDb.c) to be present in the
+# tree. Declaring it here makes the core fetch UniXNU-sm8550-common @ a9f45dc, which the
+# core catalog pins, satisfying that preflight. Keep it last to match the GM porting.toml.
+COMPONENTS = ('Adreno740', 'AdrenoMetal', 'AdrenoFirmware', 'AdrenoPM4', 'ArmSmmu4K', 'AirNir',
+              'Sm8550Platform')
 BASE_ARCHIVES = (
     'prepare-muyu-gmu.py',
     'component:Adreno740',

@@ -100,7 +100,8 @@ static void clk_base(struct clk_model *m) {
     m->cc[GPB_CC_PLL1 / 4] = 0x100;                 // int-011: MODE 0x100, OPMODE 0, L 0
     m->cc[GPB_CC_GMU_RCGR / 4] = 0; m->cc[GPB_CC_HUB_RCGR / 4] = 0;   // root on, XO
     m->cc[GPB_CC_CX_GMU_CLK / 4] = 1; m->cc[GPB_CC_CXO_CLK / 4] = 1; m->cc[GPB_CC_HUB_CX_INT_CLK / 4] = 1;
-    m->cc[GPB_CC_DEMET_CLK / 4] = 1; m->cc[GPB_CC_AHB_CLK / 4] = 1; m->gcc[GPB_GCC_DDRSS_GPU_AXI / 4] = 1;
+    /* cliffs has no CC_DEMET_CLK (only demet_div_clk_src @0x902c); the model must not claim it. */
+    m->cc[GPB_CC_AHB_CLK / 4] = 1; m->gcc[GPB_GCC_DDRSS_GPU_AXI / 4] = 1;
     m->gcc[GPB_GCC_GPU_MEMNOC_GFX / 4] = 0x80000001u;
 }
 static void clk_tests(void) {
@@ -118,7 +119,8 @@ static void clk_tests(void) {
     CHECK((m.cc[GPB_CC_PLL1 / 4] & (GPB_PLL_OUTCTRL | GPB_PLL_RESET_N)) == (GPB_PLL_OUTCTRL | GPB_PLL_RESET_N));
     CHECK((m.cc[(GPB_CC_PLL1 + GPB_PLL_USER_CTL) / 4] & 7) == 7 && m.cc[(GPB_CC_PLL1 + GPB_PLL_OPMODE) / 4] == 1);
     CHECK((o.hub_cfg & 0x7ff) == 0x505 && (o.gmu_cfg & 0x7ff) == 0x303);
-    CHECK(!(m.cc[GPB_CC_GMU_RCGR / 4] & (GPB_RCG_ROOT_EN | GPB_RCG_UPDATE)) && (m.cc[GPB_CC_CXO_AON_CLK / 4] & 1));
+    /* cliffs has no CC_CXO_AON_CLK in CC; CXO is reached through GPB_CC_CXO_CLK. */
+    CHECK(!(m.cc[GPB_CC_GMU_RCGR / 4] & (GPB_RCG_ROOT_EN | GPB_RCG_UPDATE)) && (m.cc[GPB_CC_CXO_CLK / 4] & 1));
     // no lock: stops at step 3, no RCG touched, GMU RCG still on XO
     clk_base(&m); m.no_lock = 1;
     gpb_read_gmu_clocks(&io, &r, &k); gpb_gmu_clocks_on(&io, &r, &k, &o);

@@ -52,9 +52,6 @@ out = ROOT / 'build' / {'ArmVirtPlatform': 'armvirt-platform', 'ArmDTPlatform': 
                         'VirtioMmioBlock': 'native-virtio-block', 'RamBlock': 'native-ram-block',
                         'GopFramebuffer': 'native-mobile-display', 'VirtioMmioConsole': 'native-virtio-console',
                         'NativeLegacyDisplay': 'native-legacy-display', 'NativeGOPPresenter': 'native-gop-presenter', 'NativeOfflineGPU':'native-offline-gpu','NativeOfflineAccelerator':'native-offline-accelerator','NativeIOGPUProviderProbe':'native-original-provider', 'ShengUfs':'native-ufs', 'ShengHidInput':'native-hid-input', 'AppleKeyStoreState':'native-keystore-events', 'Adreno740':'adreno740'}[component]
-# Adreno740 writes build/adreno740/libAdreno740.a: the catalog's declared output for the component, the
-# archive scripts/build-native-adreno-kits.py appends the kit objects to, and the path the 27-line XNU
-# build force-loads when XNU_NATIVE_ADRENO=1 (scripts/build-xnu-4k-baseline.sh: ADRENO_ARCHIVE).
 if args.verified_root:
     out = ROOT / ('build/native-virtio-block-verified-fault' if args.negative_verified_block else 'build/native-virtio-block-verified')
     if args.verified_root_bundle:
@@ -111,12 +108,10 @@ if component in ('NativeLegacyDisplay','ShengHidInput'):
 if component == 'NativeLegacyDisplay' and args.native_legacy_display_source:
     command += ['-iquote', str(ROOT / 'drivers/GopFramebuffer'), '-iquote', str(ROOT / 'kits/muyu')]
 if component == 'Adreno740':
-    # The uke-forked NativeAdreno driver compiles against the board kit (kits/muyu: ShengGmu.h,
-    # ShengGmuCommandDb.h, ShengGmuVotes.h), the generated GMU headers (build/sheng-gmu, written by
-    # prepare-muyu-gmu.py), the three catalog kits and build/adreno740/include.
     command += ['-I', str(ROOT / 'kits/ArmSmmu4K'), '-I', str(ROOT / 'kits/AdrenoPM4'),
-                '-I', str(ROOT / 'kits/muyu'), '-I', str(ROOT / 'kits/AdrenoFirmware'),
-                '-I', str(ROOT / 'build/sheng-gmu'), '-I', str(ROOT / 'build/adreno740/include')]
+                '-I', str(ROOT / 'kits/muyu'), '-I', str(ROOT / 'kits/Sm7675Platform'),
+                '-I', str(ROOT / 'kits/AdrenoFirmware'), '-I', str(ROOT / 'build/sheng-gmu'),
+                '-I', str(ROOT / 'build/sheng-gpu-smmu')]
 # The XNU line decides which of a few changed kernel APIs the driver may use (see UfsXnuCompat.h).
 version = os.environ.get('UNIXNU_XNU_VERSION', '')
 if version:

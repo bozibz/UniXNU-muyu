@@ -8,22 +8,22 @@ select-muyu-logo-board.py:
 
     python3 device/scripts/select-muyu-gpu-board.py device/board.toml
 
-It adds to [components] include:  Adreno740, AdrenoMetal
+It adds to [components] include:  Adreno740, AdrenoMetal, AdrenoFirmware, AdrenoPM4,
+ArmSmmu4K, AirNir
 inserts into [kernel] archives, in this order, before build-fileset-release-reference.py:
 
     prepare-muyu-gmu.py            build/sheng-gmu/{ShengGmuSource,ShengGmuVotesSource,
-                                   ShengGmuCommandDbSource}.h from scripts/data/muyu-gmu-inputs.json
+                                   ShengGmuCommandDbSource}.h from scripts/data/muyu-gpu27-inputs.json
     component:Adreno740            build-arm-driver.py Adreno740 -> build/adreno740/libAdreno740.a
-    build-native-adreno-kits.py    appends the GMU/SMMU/PM4 kit objects and the firmware slots
-    build-adreno740-accelerator.py stages AGXAccelerator (needs scripts/data/ioaccelerator-base-abi-24A446.json)
+    build-adreno740-kits.py        appends the GMU/SMMU/PM4 kit objects and the firmware slots
+    build-adreno740-accelerator.py stages the Metal accelerator class
 
 and appends [adt.chosen.gmu-memory.bytes] reg = "<base><size>" (little-endian u64 pair from
 board.toml [gpu] gmu_pool_base/gmu_pool_bytes) so the generated 24A446 ADT carries /chosen/gmu-memory.
 
-`--no-accelerator` omits the last entry: the 24A446 IOAccelerator base ABI fixture is not recorded
-in this tree yet, so build-adreno740-accelerator.py would try to audit a kernelcache on the runner
-and fail. The kernel still links the driver and the GPU bring-up probe (GpuPowerProbe.cpp);
-only the Metal accelerator class (sheng-gpu-metal=1 / addon publishing) is left out.
+The 24A446 IOAccelerator base ABI fixture is present in the pinned framework, so the default
+plan stages the Metal accelerator class too. `--no-accelerator` is kept as a bisect switch: it
+omits that one entry and leaves the driver plus the GPU bring-up probe linked.
 
 The three scripts are no-ops unless XNU_NATIVE_ADRENO=1, so the same entries are harmless in a
 configuration that has CONFIG_XNU_NATIVE_ADRENO off; the selector itself is only for
@@ -32,7 +32,7 @@ configs/muyu-gpu_defconfig (or any defconfig with CONFIG_XNU_NATIVE_ADRENO=y).
 muyu-gpu_defconfig is muyu-logo_defconfig + CONFIG_XNU_NATIVE_ADRENO=y, so a GPU build applies this
 selector FIRST and select-muyu-logo-board.py SECOND:
 
-    python3 device/scripts/select-muyu-gpu-board.py --no-accelerator device/board.toml
+    python3 device/scripts/select-muyu-gpu-board.py device/board.toml
     python3 device/scripts/select-muyu-logo-board.py device/board.toml
 
 The order matters: build-muyu-gop-legacy-27.py compiles GpuPowerProbe.cpp against
@@ -49,19 +49,20 @@ from pathlib import Path
 import re
 import tomllib
 
-COMPONENTS = ('Adreno740', 'AdrenoMetal')
-ARCHIVES = (
+COMPONENTS = ('Adreno740', 'AdrenoMetal', 'AdrenoFirmware', 'AdrenoPM4', 'ArmSmmu4K', 'AirNir')
+BASE_ARCHIVES = (
     'prepare-muyu-gmu.py',
     'component:Adreno740',
-    'build-native-adreno-kits.py',
+    'build-adreno740-kits.py',
 )
 ACCELERATOR = 'build-adreno740-accelerator.py'
+ARCHIVES = BASE_ARCHIVES + (ACCELERATOR,)
 # The release reference must stay last: the kernel archives end with it (board.toml comment).
 ANCHOR = 'build-fileset-release-reference.py --tree . --lto'
 
 
 def select(text, accelerator=True):
-    entries = ARCHIVES + ((ACCELERATOR,) if accelerator else ())
+    entries = BASE_ARCHIVES + ((ACCELERATOR,) if accelerator else ())
     original = tomllib.loads(text)
     if original['board']['os_profile'] != 'ipados-27.0.1-24A446':
         raise ValueError('The GPU stack is qualified for iPadOS 27.0.1 (24A446) only')
@@ -120,9 +121,9 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('board', type=Path, help='board.toml in a disposable device checkout')
     parser.add_argument('--no-accelerator', action='store_true',
-                        help='omit build-adreno740-accelerator.py (no 24A446 IOAccelerator base ABI fixture yet)')
+                        help='bisect switch: omit build-adreno740-accelerator.py')
     args = parser.parse_args()
-    entries = ARCHIVES + (() if args.no_accelerator else (ACCELERATOR,))
+    entries = BASE_ARCHIVES + (() if args.no_accelerator else (ACCELERATOR,))
     args.board.write_text(select(args.board.read_text(encoding='utf-8'), accelerator=not args.no_accelerator),
                           encoding='utf-8', newline='\n')
     print('PASS: GPU stack selected in %s (components %s, archives %s)' %

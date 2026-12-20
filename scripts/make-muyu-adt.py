@@ -48,6 +48,12 @@ PREBOOT_VOLUME_UUID = '8846FE78-2910-4297-AF97-D59BB6F8FC16'
 PANIC_LOG_BASE = 0xFF800000
 PANIC_LOG_SIZE = 0x00380000
 
+# GMU payload pool reserved by the UEFI "GMU Pool" memory-map entry and
+# adopted by NativeAdreno over IODeviceMemory::withRange instead of being
+# allocated from the kernel VM. Must match board.toml [gpu] gmu_pool_*.
+GMU_POOL_BASE = 0xC8000000
+GMU_POOL_BYTES = 0x02000000
+
 
 def node(name, properties=(), children=()):
     properties = [('name', name.encode() + b'\0'), *properties]
@@ -160,20 +166,7 @@ def main():
                              'Only /chosen/boot-manifest-hash is fatal to mount -P 1')
     parser.add_argument('--boot-manifest-hash',
                         help='96 hex characters for /chosen/boot-manifest-hash; mount(8) names /private/preboot/<hash> from it')
-    parser.add_argument('--gmu-pool', default=None,
-                        help='base:bytes (hex) reserved for the NativeAdreno GMU/GPU payload pool; adds /chosen/gmu-memory. '
-                             'Must match board.toml [gpu] gmu_pool_base/gmu_pool_bytes and the UEFI "GMU Pool" memory-map '
-                             'entry (uke: 0xc8000000:0x2000000). Off by default so the current builds keep their memory map')
     args = parser.parse_args()
-    gmu_pool = None
-    if args.gmu_pool:
-        try:
-            base_text, bytes_text = args.gmu_pool.split(':', 1)
-            gmu_pool = (int(base_text, 0), int(bytes_text, 0))
-        except ValueError:
-            parser.error('--gmu-pool must be base:bytes in hex, e.g. 0xc8000000:0x2000000')
-        if gmu_pool[0] & 0xfff or gmu_pool[1] & 0xfff or gmu_pool[1] < 0x1a20000:
-            parser.error('--gmu-pool must be page aligned and hold the 0x1412000 payload plus the 22 MiB GPU region')
     boot_manifest_hash = None
     if args.boot_manifest_hash:
         try:
@@ -277,10 +270,10 @@ def main():
         # panic header/text there. The memory map keeps it out of DarwinBoot's
         # owned window and the menu reads it before XNU clears it.
         node('pram', [('reg', struct.pack('<QQ', PANIC_LOG_BASE, PANIC_LOG_SIZE))]),
-        # The GMU payload pool (uke's layout): reserved in the UEFI memory map ("GMU Pool") and adopted by the
-        # NativeAdreno driver over IODeviceMemory::withRange instead of allocated from the VM. Only emitted
-        # when --gmu-pool is given; the address sits in the otherwise unlisted 2-4 GiB hole.
-        *([node('gmu-memory', [('reg', struct.pack('<QQ', *gmu_pool))])] if gmu_pool else []),
+        # The GMU payload pool, reserved in UEFI's "GMU Pool" memory-map entry
+        # and adopted by the NativeAdreno driver. The address is in the unlisted
+        # 2-4 GiB hole; it must match board.toml [gpu] gmu_pool_base/bytes.
+        node('gmu-memory', [('reg', struct.pack('<QQ', GMU_POOL_BASE, GMU_POOL_BYTES))]),
         # The original AppleImage4 panics without a product node. Name and model are the
         # board DT's own strings.
         *( [node('buttons', [('compatible', b'buttons\0'), ('device_type', b'buttons\0'),

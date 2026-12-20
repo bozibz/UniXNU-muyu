@@ -63,8 +63,8 @@ owner-boot-manifest-domain = "4d7579754272696e6775702e4f776e6572426f6f745365742e
 #   arch  64 patches  UniXNU/profiles/arch/arm64e/patches/xnu/series
 #   soc    2 patches  UniXNU-sm7675-common/patches/xnu-12377/series (sheng-platform-power, native-smp-secondary)
 #   os     4 patches  UniXNU/profiles/os/ipados-27.0.1-24A446/patches/xnu/series
-#   device 4 patches  patches/xnu-27/series                         (this repository)
-# 74 total, and `unixnu status --json` prints the resolved order. Counts belong to the pinned sources:
+#   device 38 patches patches/xnu-27/series                        (this repository)
+# 108 total, and `unixnu status --json` prints the resolved order. Counts belong to the pinned sources:
 # re-check them whenever a layer is re-pinned, instead of trusting the numbers in this comment.
 patch_series = [
   "arch:patches/xnu/series",

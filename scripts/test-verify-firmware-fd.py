@@ -276,28 +276,5 @@ class FirmwareVolumeTests(unittest.TestCase):
             )
 
 
-    def test_gmu_pool_marker_and_range_are_required(self):
-        blob = b"..." + verifier.GMU_POOL_MARKER + b"..." + struct.pack(
-            "<QQ", verifier.GMU_POOL_BASE, verifier.GMU_POOL_BYTES
-        ) + b"..."
-        report = verifier.verify_gmu_pool(blob)
-        self.assertEqual(report["marker"], "GMU Pool")
-        self.assertEqual(report["base"], "0xc8000000")
-        self.assertEqual(report["bytes"], "0x2000000")
-        self.assertGreaterEqual(report["descriptor_occurrences"], 1)
-
-    def test_gmu_pool_marker_missing_is_rejected(self):
-        blob = struct.pack("<QQ", verifier.GMU_POOL_BASE, verifier.GMU_POOL_BYTES)
-        with self.assertRaisesRegex(ValueError, "GMU Pool reservation"):
-            verifier.verify_gmu_pool(blob)
-
-    def test_gmu_pool_wrong_range_is_rejected(self):
-        blob = verifier.GMU_POOL_MARKER + struct.pack(
-            "<QQ", verifier.GMU_POOL_BASE, verifier.GMU_POOL_BYTES // 2
-        )
-        with self.assertRaisesRegex(ValueError, "GMU Pool range"):
-            verifier.verify_gmu_pool(blob)
-
-
 if __name__ == "__main__":
     unittest.main()

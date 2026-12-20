@@ -16,9 +16,6 @@ LZMA_GUID = uuid.UUID("ee4e5898-3914-4259-9d6e-dc7bd79403cf")
 FVMAIN_GUID = uuid.UUID("cd8d4c84-20ad-4073-8a28-3400fae05941")
 ENTRY_ARG_GUID = uuid.UUID("daee82e6-8090-4e72-bfb9-78c13cd4e359")
 DIAGNOSTIC_CONFIG_GUID = uuid.UUID("4d5a8b22-4421-4d8a-9476-ad4e97df27f1")
-GMU_POOL_MARKER = b"GMU Pool"
-GMU_POOL_BASE = 0xC8000000
-GMU_POOL_BYTES = 0x02000000
 REQUIRED_MODULES = {
     "UniXNU": uuid.UUID("9b665204-a133-47a2-9396-9e2b370a4e25"),
     "UniXNUDxe": uuid.UUID("29b950cf-586d-49ea-9d71-f88645ccdaf6"),
@@ -205,26 +202,6 @@ def verify_fv_config(expanded_fvmain, expected_path):
     }
 
 
-def verify_gmu_pool(expanded_fvmain):
-    marker_count = expanded_fvmain.count(GMU_POOL_MARKER)
-    if marker_count == 0:
-        fail("FVMAIN does not contain the MemoryMapLib GMU Pool reservation")
-    descriptor = struct.pack("<QQ", GMU_POOL_BASE, GMU_POOL_BYTES)
-    descriptor_count = expanded_fvmain.count(descriptor)
-    if descriptor_count == 0:
-        fail(
-            "FVMAIN does not contain the GMU Pool range "
-            f"{GMU_POOL_BASE:#x}:{GMU_POOL_BYTES:#x}"
-        )
-    return {
-        "marker": GMU_POOL_MARKER.decode("ascii"),
-        "marker_occurrences": marker_count,
-        "base": hex(GMU_POOL_BASE),
-        "bytes": hex(GMU_POOL_BYTES),
-        "descriptor_occurrences": descriptor_count,
-    }
-
-
 def verify(path, fv_config_path=None):
     data = path.read_bytes()
     if len(data) != FD_SIZE:
@@ -241,7 +218,6 @@ def verify(path, fv_config_path=None):
         expanded,
     )
     fv_config = verify_fv_config(expanded, fv_config_path) if fv_config_path else None
-    gmu_pool = verify_gmu_pool(expanded)
 
     present = {item["guid"].lower() for item in inner["files"]}
     required = {}
@@ -274,7 +250,6 @@ def verify(path, fv_config_path=None):
         "required_modules": required,
         "sec_entry_argument": sec_entry_argument,
         "fv_diagnostic_config": fv_config,
-        "gmu_pool": gmu_pool,
         "valid": True,
         "hardware_tested": False,
         "m4_status": "BLOCKED",

@@ -3,6 +3,7 @@
 // Muyu 24A446: firmware GOP only, using the original display family lifecycle.
 #include <IOKit/IOPlatformExpert.h>
 #include <IOKit/IODeviceMemory.h>
+#include <IOKit/IOBufferMemoryDescriptor.h>
 #include <IOKit/IODeviceTreeSupport.h>
 #include <IOKit/IOLib.h>
 #include <IOKit/IOUserClient.h>
@@ -28,23 +29,21 @@ extern "C" kmod_info_t g_kernel_kmod_info;
 extern "C" void native_legacy_display_static_init(void) __asm__("__GLOBAL__sub_I_NativeLegacyDisplay.cpp");
 extern "C" IOService *native_legacy_display_allocate(void);
 extern "C" void native_gop_presenter_static_init(void) __asm__("__GLOBAL__sub_I_NativeGOPPresenter.cpp");
+extern "C" IOService *native_gop_presenter_create(void);
+extern "C" void native_gop_presenter_set_source(IOService *, IOService *);
+extern "C" bool native_gop_gpu_offer(IOService *, void *, IOMemoryDescriptor *, uint64_t, uint32_t, uint32_t, uint32_t);
 extern "C" void muyu_buttons27_start();
 extern "C" bool muyu_buttons27_status(char *, size_t, unsigned);
+extern "C" void muyu_buttons_probe(void);
 extern "C" void muyu_touch27_start();
+extern "C" void sheng_backlight_probe(void);
+extern "C" void uke_sleep_probe(void) __attribute__((weak_import));
 extern "C" bool muyu_touch27_status(char *, size_t, unsigned);
-// The Adreno 735 bring-up probe (package/GpuPowerProbe.cpp: gpu-power=<n> / sheng-gpu-power=<n>, gpu-zap,
-// gpu-wc, gpu-walk, gpu-coherent, gpu-owned-coherent, gpu-metal) is compiled into this archive only when
-// CONFIG_XNU_NATIVE_ADRENO=y links the Adreno 740 driver (build-muyu-gop-legacy-27.py). Weak, so a display
-// build without the driver keeps linking and starts nothing.
-extern "C" void sheng_gpu_power_probe(void) __attribute__((weak_import));
-// Owned AppleKeyStore (package/KeyStoreProbe.cpp + the AppleKeyStoreState component driver). With
-// offline-key-events=1 and sheng-aks=1 it answers libaks' state queries as "no keybag, no passcode";
-// without it 24A446 has no AppleKeyStore and SpringBoard asks for a passcode nobody can enter.
-extern "C" void native_keystore_probe(void);
 // The board archive uses IOKit flags, which hide this kernel-private declaration.
 extern "C" void thread_terminate_self(void);
 static IOService *pendingLegacyDisplay;
 static IOService *activeGOPNub;
+static IOService *gpuHandoffPresenter;
 static IOService *activeLegacyDisplay;
 static IORegistryEntry *unitScaleChosen;
 static bool unitScaleAdded,unitRotationAdded;
@@ -111,7 +110,6 @@ void boot_ui_trace_main_snapshot(void);
 void muyu_logo_prepare_ui_sample(unsigned, unsigned, unsigned, unsigned);
 extern char boot_process_rows[10][120];
 extern char boot_ui_trace_rows[14][120], boot_ui_trace_label[120];
-extern char boot_ui_trace_extra_rows[7][120];
 extern char boot_ui_workloop_rows[15][120];
 extern char muyu_logo_container_rows[2][120];
 extern volatile unsigned boot_process_passes, boot_process_busy;
@@ -182,23 +180,6 @@ static void logoProcessWorker(void *, wait_result_t) {
     thread_terminate_self();
 }
 
-static void displaySelectorRow(char *out, size_t cap, const char *prefix, const unsigned *indices, unsigned count) {
-    if (!cap) return;
-    size_t used = (size_t)snprintf(out, cap, "%s", prefix);
-    if (used >= cap) used = cap - 1;
-    for (unsigned k = 0; k < count && used + 1 < cap; ++k) {
-        const auto &method = displayMethods[indices[k]];
-        const unsigned returned = __atomic_load_n(&method.returned, __ATOMIC_ACQUIRE);
-        const int written = snprintf(out + used, cap - used, " %u:%u/%u/%u/%x", displaySelectors[indices[k]],
-                 __atomic_load_n(&method.entered, __ATOMIC_RELAXED), returned,
-                 __atomic_load_n(&method.failed, __ATOMIC_RELAXED),
-                 __atomic_load_n(&method.lastError, __ATOMIC_RELAXED));
-        if (written < 0) break;
-        used += (size_t)written;
-        if (used >= cap) { used = cap - 1; break; }
-    }
-}
-
 static void drawLogoDetails(bp_display &panel) {
     const auto display = reinterpret_cast<const unsigned char *>(activeLegacyDisplay);
     uint32_t requested = 0, powered = 0;
@@ -208,39 +189,34 @@ static void drawLogoDetails(bp_display &panel) {
     memcpy(&current, display + kLegacyCurrentSwap, sizeof(current));
     memcpy(&pending, display + kLegacyPendingHead, sizeof(pending));
     memcpy(&vsync, display + kLegacyVsyncClients, sizeof(vsync));
+    char row[BP_COLS];
+    snprintf(row, sizeof(row), "24A446 UI trace: requested=%u powered=%u current=%u pending=%u vsync-client=%u",
+             requested, powered, unsigned(current != 0), unsigned(pending != 0), unsigned(vsync != 0));
+    bp_line_bg(&panel, 6, row, 0x00ffffff, 0x00202020);
+    snprintf(row, sizeof(row), "IOMFB calls: enter/return/fail/last error");
+    bp_line_bg(&panel, 7, row, 0x00ffffff, 0x00202020);
+    for (unsigned i = 0; i < sizeof(displaySelectors) / sizeof(displaySelectors[0]); ++i) {
+        const auto &method = displayMethods[i];
+        const unsigned returned = __atomic_load_n(&method.returned, __ATOMIC_ACQUIRE);
+        snprintf(row, sizeof(row), "selector %u: %u/%u/%u/0x%x", displaySelectors[i],
+                 __atomic_load_n(&method.entered, __ATOMIC_RELAXED), returned,
+                 __atomic_load_n(&method.failed, __ATOMIC_RELAXED),
+                 __atomic_load_n(&method.lastError, __ATOMIC_RELAXED));
+        bp_line_bg(&panel, 8 + i, row, 0x00ffffff, 0x00202020);
+    }
     boot_process_snapshot();
     boot_ui_trace_main_snapshot();
-    char row[BP_COLS];
-    snprintf(row, sizeof(row),
-             "24A446 UI trace: requested=%u powered=%u current=%u pending=%u vsync-client=%u snapshots=%u busy=%u",
-             requested, powered, unsigned(current != 0), unsigned(pending != 0), unsigned(vsync != 0),
-             unsigned(boot_process_passes), __atomic_load_n(&boot_process_busy, __ATOMIC_ACQUIRE));
-    bp_line_bg(&panel, 6, row, 0x00ffffff, 0x00202020);
-    // Compact selector counters so rows 9-13 can carry extra process snapshots.
-    static const unsigned selectorRowA[] = {0, 1, 2}, selectorRowB[] = {3, 4};
-    displaySelectorRow(row, sizeof(row), "IOMFB e/r/f/last", selectorRowA, 3);
-    bp_line_bg(&panel, 7, row, 0x00ffffff, 0x00202020);
-    displaySelectorRow(row, sizeof(row), "IOMFB", selectorRowB, 2);
-    bp_line_bg(&panel, 8, row, 0x00ffffff, 0x00202020);
-    // Wait targets and related daemons: lsd first (traced as role 2), then the
-    // icon, poster and container services. Row 47 carries cfprefsd.
-    static const unsigned extraProcesses[] = {3, 4, 5, 6, 7};
-    for (unsigned i = 0; i < sizeof(extraProcesses) / sizeof(extraProcesses[0]); ++i)
-        bp_line_bg(&panel, 9 + i, boot_process_rows[extraProcesses[i]], 0x00ffffff, 0x00202020);
+    snprintf(row, sizeof(row), "Process snapshots=%u capture-busy=%u", unsigned(boot_process_passes),
+             __atomic_load_n(&boot_process_busy, __ATOMIC_ACQUIRE));
+    bp_line_bg(&panel, 13, row, 0x00ffffff, 0x00202020);
     for (unsigned i = 0; i < 3; ++i) {
         const char *text = i < 2 && muyu_logo_container_rows[i][0] ? muyu_logo_container_rows[i] : boot_process_rows[i];
         bp_line_bg(&panel, 14 + i, text, 0x00ffffff, 0x00202020);
     }
-    bp_line_bg(&panel, 47, boot_process_rows[8], 0x00ffffff, 0x00202020);
     bp_line_bg(&panel, 17, boot_ui_trace_label, 0x00ffffff, 0x00202020);
     for (unsigned i = 0; i < 14; ++i) bp_line_bg(&panel, 18 + i, boot_ui_trace_rows[i], 0x00ffffff, 0x00202020);
-    // Spare workloop/UI-history rows show role 2 (lsd) MAIN rows when sampled.
-    unsigned extra = 0;
     for (unsigned i = 0; i < sizeof(boot_ui_workloop_rows) / sizeof(boot_ui_workloop_rows[0]); ++i) {
-        const char *text = boot_ui_workloop_rows[i];
-        if (!text[0] && extra < sizeof(boot_ui_trace_extra_rows) / sizeof(boot_ui_trace_extra_rows[0]))
-            text = boot_ui_trace_extra_rows[extra++];
-        bp_line_bg(&panel, 32 + i, text, 0x00ffffff, 0x00202020);
+        bp_line_bg(&panel, 32 + i, boot_ui_workloop_rows[i], 0x00ffffff, 0x00202020);
     }
 }
 
@@ -598,6 +574,8 @@ extern "C" __attribute__((used, noinline)) unsigned muyu_touch27_latency_report(
     return text.used;
 }
 
+extern "C" void boot_log_extra_text(const char *, unsigned) __attribute__((weak_import));
+
 extern "C" void muyu_touch27_latency_publish() {
     // Only the existing delivery sampler publishes, after the measured window.
     static bool published;
@@ -608,6 +586,7 @@ extern "C" void muyu_touch27_latency_publish() {
     if (now < start || now - start < touch27_latency::windowNs) return;
     const auto length = muyu_touch27_latency_report(report, sizeof(report));
     if (!length || length == sizeof(report) - 1) return;
+    if (&boot_log_extra_text) boot_log_extra_text(report, length);
     published = activeLegacyDisplay->setProperty("MuyuTouch27Latency", report);
 }
 
@@ -831,7 +810,10 @@ static void logoStatusWorker(void *, wait_result_t) {
 }
 
 extern "C" unsigned muyu_touch27_display_frames(void) {
-    return __atomic_load_n(&logoStatusFrames, __ATOMIC_ACQUIRE);
+    // The displayTrace path still fills logoStatusFrames; independent of it,
+    // the always-incremented transfer count is enough to release the touch
+    // worker after a real frame. This avoids changing the transfer hot path.
+    return native_legacy_transfer_calls ? native_legacy_transfer_calls : __atomic_load_n(&logoStatusFrames, __ATOMIC_ACQUIRE);
 }
 
 static void startLogoStatus() {
@@ -1013,24 +995,19 @@ extern "C" unsigned native_legacy_prepare_report(char *out,unsigned cap) {
 
 // The GOP configuration submits no GPU work and exposes no DPU mapping.
 // The kernel linker requires definitions even for the presenter's weak imports.
-// With the Adreno driver linked (MUYU_NATIVE_ADRENO) NativeAdrenoPublish.cpp owns the GPU trace and fence counters.
-#ifndef MUYU_NATIVE_ADRENO
-extern "C" int native_gpu_trace_enabled(void) { return 0; }
-extern "C" void native_gpu_trace_record(uint32_t, uint32_t, const uint64_t *, uint32_t) {}
-#endif
+extern "C" __attribute__((weak)) int native_gpu_trace_enabled(void) { return 0; }
+extern "C" __attribute__((weak)) void native_gpu_trace_record(uint32_t, uint32_t, const uint64_t *, uint32_t) {}
 extern "C" {
 volatile uint32_t native_ufs_dpu_state = 0;
 uint32_t native_ufs_dpu_map(unsigned, const uint64_t *, unsigned) { return 0; }
-#ifndef MUYU_NATIVE_ADRENO
-bool native_adreno_fences_detail(uint32_t *submitted, uint32_t *retired, uint32_t *) {
+__attribute__((weak)) bool native_adreno_fences_detail(uint32_t *submitted, uint32_t *retired, uint32_t *) {
     *submitted = 0;
     *retired = 0;
     return true;
 }
-bool native_adreno_fences(uint32_t *submitted, uint32_t *retired) {
+__attribute__((weak)) bool native_adreno_fences(uint32_t *submitted, uint32_t *retired) {
     return native_adreno_fences_detail(submitted, retired, nullptr);
 }
-#endif
 }
 void native_legacy_swap_validation_observed(bool accepted,unsigned reason,const void *request,const void *surface) {
     touchLatencyValidate(accepted, request);
@@ -1081,7 +1058,9 @@ __attribute__((noinline)) void native_legacy_transfer_observed(IOReturn status,c
             native_legacy_transfer_calls, unsigned(status), static_cast<unsigned long long>(bytes));
     }
 }
-bool native_legacy_gpu_offer(void *,IOMemoryDescriptor *,uint64_t,uint32_t,uint32_t,uint32_t) {return false;}
+bool native_legacy_gpu_offer(void *display,IOMemoryDescriptor *memory,uint64_t stride,uint32_t width,uint32_t height,uint32_t format) {
+    return gpuHandoffPresenter && native_gop_gpu_offer(gpuHandoffPresenter,display,memory,stride,width,height,format);
+}
 void native_legacy_gpu_fallback_observed(int) {}
 __attribute__((noinline)) void native_legacy_retirement_observed(IOService *display) {
     const unsigned char *bytes=reinterpret_cast<const unsigned char *>(display);
@@ -1199,13 +1178,98 @@ void native_legacy_display_probe(void) {
     native_legacy_stage=7;display->release();native_legacy_released=1;native_legacy_stage=8;
     native_legacy_display_checkpoint();
 }
+extern void boot_log_tick(unsigned) __attribute__((weak_import));
+// uke's Adreno power probe (package/GpuPowerProbe.cpp): sheng-gpu-power=<1..9>.
+// Weak, so a build without the GPU branch's object still links.
+extern void sheng_gpu_power_probe(void) __attribute__((weak_import));
+extern void muyu_thermal_probe(void) __attribute__((weak_import));
+extern void sheng_cpufreq_probe(void) __attribute__((weak_import));
+// Default framebuffer surface bring-up (offline-legacy-default-surface=1), from the accepted uke 27
+// display path. The original Legacy class reads the platform enable byte at +0x1780 and, when set,
+// creates a temporary surface at +0x1620 in slot 299. Only the absent platform driver ever installs
+// the default surface at +0x1618, so adopt the created surface there and let the original slot
+// 174/242 produce the IOSurfaceID and Mach port name. The region seed at +0x17c0 supplies the
+// PurpleGfxMem allocation that the absent platform/GPU driver would otherwise provide; without it
+// layout_buffers faults at 0xfffffff00578d110.
+static void native_legacy_default_surface_state(IOService *display,unsigned mode) {
+    const bool adopt=mode!=0;
+    unsigned char *fb=reinterpret_cast<unsigned char *>(display);
+    if(!fb)return;
+    void *root=nullptr,*gate=nullptr,*workloop=nullptr,*surface=nullptr,*temp=nullptr,*region=nullptr;
+    memcpy(&root,fb+0x1600,sizeof(root));
+    memcpy(&gate,fb+0x1608,sizeof(gate));
+    memcpy(&workloop,fb+0x1610,sizeof(workloop));
+    memcpy(&surface,fb+0x1618,sizeof(surface));
+    memcpy(&temp,fb+0x1620,sizeof(temp));
+    memcpy(&region,fb+0x17c0,sizeof(region));
+    uint32_t flag=fb[0x1780],width=0,height=0,format=0,planes=0,bpp=0,sid=0;
+    memcpy(&width,fb+0x16b0,sizeof(width));
+    memcpy(&height,fb+0x16b4,sizeof(height));
+    memcpy(&format,fb+0x1700,sizeof(format));
+    memcpy(&planes,fb+0x1704,sizeof(planes));
+    memcpy(&bpp,fb+0x1708,sizeof(bpp));
+    void *tempRegion=nullptr,*tempDescriptor=nullptr;
+    if(temp) {
+        memcpy(&sid,reinterpret_cast<unsigned char *>(temp)+0x10,sizeof(sid));
+        memcpy(&tempRegion,reinterpret_cast<unsigned char *>(temp)+0x28,sizeof(tempRegion));
+        memcpy(&tempDescriptor,reinterpret_cast<unsigned char *>(temp)+0x30,sizeof(tempDescriptor));
+    }
+    uint64_t tempDescriptorBytes=0,tempRegionBytes=0;
+    if(tempDescriptor) tempDescriptorBytes=reinterpret_cast<IOMemoryDescriptor *>(tempDescriptor)->getLength();
+    if(tempRegion) tempRegionBytes=reinterpret_cast<IOMemoryDescriptor *>(tempRegion)->getLength();
+    // The adopted surface outlives the legacy display's stop: hold its memory descriptors so the
+    // compositor's user mapping never points at freed pages (pmap_assert_free at the boot-log to UI
+    // hand-off).
+    if(tempRegion) reinterpret_cast<OSObject *>(tempRegion)->retain();
+    if(tempDescriptor) reinterpret_cast<OSObject *>(tempDescriptor)->retain();
+    IOLog("Muyu: display surface root=%p gate=%p wl=%p surface=%p temp=%p region=%p flag=%u dims=%ux%u mode=%08x/%u/%u sid=%u mem=%p desc=%p descbytes=%llu regionbytes=%llu debugger=%u\n",
+        root,gate,workloop,surface,temp,region,(unsigned)flag,(unsigned)width,(unsigned)height,
+        (unsigned)format,(unsigned)planes,(unsigned)bpp,(unsigned)sid,tempRegion,tempDescriptor,
+        (unsigned long long)tempDescriptorBytes,(unsigned long long)tempRegionBytes,
+        (unsigned)PE_i_can_has_debugger(NULL));
+    uint32_t fields[16]={};
+    if(temp) for(unsigned k=0;k<16;++k) memcpy(&fields[k],reinterpret_cast<unsigned char *>(temp)+0x60+4*k,4);
+    PE_Video gop={};PE_current_console(&gop);
+    IOLog("Muyu: surface fields +60 %08x %08x %08x %08x %08x %08x %08x %08x +80 %08x %08x %08x %08x %08x %08x %08x %08x gop=%ux%u rb=%u d=%u\n",
+        fields[0],fields[1],fields[2],fields[3],fields[4],fields[5],fields[6],fields[7],
+        fields[8],fields[9],fields[10],fields[11],fields[12],fields[13],fields[14],fields[15],
+        (unsigned)gop.v_width,(unsigned)gop.v_height,(unsigned)gop.v_rowBytes,(unsigned)gop.v_depth);
+    if(adopt && !surface && temp) {
+        ((OSObject *)temp)->retain();
+        memcpy(fb+0x1618,&temp,sizeof(temp));
+        IOLog("Muyu: display surface adopted surface=%p sid=%u\n",temp,(unsigned)sid);
+    }
+    if(temp) {
+        uint64_t allocation=0;
+        memcpy(&allocation,reinterpret_cast<unsigned char *>(temp)+0x90,8);
+        IOLog("Muyu: surface allocation %llu\n",(unsigned long long)allocation);
+    }
+    if(temp && region && mode==2 && tempDescriptor!=region) {
+        OSObject *mapping=reinterpret_cast<OSObject *>(region);
+        mapping->retain();
+        memcpy(reinterpret_cast<unsigned char *>(temp)+0x30,&region,sizeof(region));
+        IOLog("Muyu: surface mapping -> region %p bytes=%llu (mode 2)\n",region,
+            (unsigned long long)reinterpret_cast<IOMemoryDescriptor *>(region)->getLength());
+    }
+}
+// ported from the 17-line wiring: publish owned AppleKeyStore (sheng-aks)
+extern void native_keystore_probe(void);
+extern void uke_usb_probe(void) __attribute__((weak_import));
+
 void native_legacy_display_late_probe(void);
 void native_legacy_display_late_probe(void) {
+    unsigned defaultSurface=0;
+    PE_parse_boot_argn("offline-legacy-default-surface",&defaultSurface,sizeof(defaultSurface));
+    // Start the UFS diagnostic log writer (BootLog.c, sheng-log=1). The old board probe called this
+    // directly; the 27-line probe must do the same or the SHLOG001 window at the end of userdata is
+    // never written. Weak, so a build without BootLog.c still links.
+    if (&boot_log_tick) boot_log_tick(0);
     native_keystore_probe();
-    if (!native_legacy_stage) return;
-    // Default-off GPU bring-up: inert unless the gpu-power/sheng-gpu-power boot argument is present, and
-    // only defined when the Adreno 740 driver archive is linked (see the weak declaration above).
+    if (&uke_usb_probe) uke_usb_probe();
     if (&sheng_gpu_power_probe) sheng_gpu_power_probe();
+    if (&sheng_cpufreq_probe) sheng_cpufreq_probe();
+    if (&muyu_thermal_probe) muyu_thermal_probe();
+    if (!native_legacy_stage) return;
     IOService *display=pendingLegacyDisplay;if(!display){native_legacy_display_checkpoint();return;}pendingLegacyDisplay=nullptr;
     native_legacy_surface_status=OSKextLoadKextWithIdentifier("com.apple.iokit.IOSurface");
     // The IOSurface root service: iOS and iPadOS name it IOCoreSurfaceRoot; macOS leaves it unnamed, so its name is its class,
@@ -1249,9 +1313,47 @@ void native_legacy_display_late_probe(void) {
                 OSSafeReleaseNULL(data);native_legacy_dt_attached=dtAttached;
                 SInt32 score=0;native_legacy_probe_match=dtAttached && display->probe(nub,&score)==display;
                 if(native_legacy_probe_match)attached=display->attach(nub);
-                if(attached){native_legacy_stage=5;started=display->start(nub);native_legacy_start_result=started;}
+                if(attached){
+                    if(defaultSurface) {
+                        unsigned char *fb=reinterpret_cast<unsigned char *>(display);
+                        IOBufferMemoryDescriptor *region=
+                            IOBufferMemoryDescriptor::withCapacity(0x2000000,kIODirectionOutIn);
+                        uint32_t format=0x42475241,planes=1,bpp=4;
+                        memset(fb+0x1700,0,0x70);
+                        memcpy(fb+0x1700,&format,sizeof(format));
+                        memcpy(fb+0x1704,&planes,sizeof(planes));
+                        memcpy(fb+0x1708,&bpp,sizeof(bpp));
+                        fb[0x1748]=0;
+                        if(region) {
+                            region->retain();
+                            memcpy(fb+0x17c0,&region,sizeof(region));
+                            fb[0x1780]|=1;
+                            IOLog("Muyu: default surface region=%p bytes=%llu\n",
+                                region,(unsigned long long)region->getLength());
+                        } else {
+                            IOLog("Muyu: default surface region allocation failed\n");
+                        }
+                    }
+                    native_legacy_stage=5;started=display->start(nub);native_legacy_start_result=started;
+                }
+                if(started && defaultSurface)native_legacy_default_surface_state(display,defaultSurface);
                 if(started) {
                     activeLegacyDisplay=display;activeGOPNub=nub;native_legacy_stage=10;
+                    {
+                        unsigned gpu=0;PE_parse_boot_argn("sheng-fb-gpu",&gpu,sizeof gpu);
+                        if(gpu==1) {
+                            // The original display code enumerates the display subsystem's children. The hand-off
+                            // presenter must not be one of them: SpringBoard finds no display and crashes when the
+                            // presenter is attached there (uke int-075/077). Attach it beside the resource service
+                            // and point it at this nub only for the framebuffer memory.
+                            IOService *handoff=native_gop_presenter_create();
+                            IOService *home=IOService::getResourceService();
+                            bool handoffAttached=false;
+                            if(handoff && home)native_gop_presenter_set_source(handoff,nub);
+                            if(handoff && home && handoff->init() && (handoffAttached=handoff->attach(home)) && handoff->start(home))gpuHandoffPresenter=handoff;
+                            else {if(handoffAttached)handoff->detach(home);OSSafeReleaseNULL(handoff);}
+                        }
+                    }
                     finishUnitScalePolicy(true);
                     OSSafeReleaseNULL(ranges);OSSafeReleaseNULL(memory);OSSafeReleaseNULL(displayTreeParent);
                     IOLog("Muyu: iPadOS GOP framebuffer published (%llu x %llu, stride %llu)\n",
@@ -1262,6 +1364,9 @@ void native_legacy_display_late_probe(void) {
                     startTouchLatency();
                     startS0Observation();
                     muyu_touch27_start();
+                    sheng_backlight_probe();
+                    muyu_buttons_probe();
+                    if (&uke_sleep_probe) uke_sleep_probe();
                     return;
                 }
             }

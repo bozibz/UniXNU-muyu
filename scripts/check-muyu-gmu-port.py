@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Host check for the muyu GPU port: run prepare-muyu-gmu.py and assert what the driver reads.
 
-No compiler, no device: it generates the three headers into a temporary directory and checks
-the constants the NativeAdreno driver depends on against the recorded muyu facts. Run it after
-touching scripts/data/muyu-gmu-inputs.json, scripts/prepare-muyu-gmu.py, board.toml [gpu] or
-drivers/Adreno740.
+Legacy gate for the original in-tree drivers/Adreno740 snapshot. The GM full-driver state
+(feeds.toml Adreno740/AdrenoMetal/GopFramebuffer pins, build-adreno740-kits.py and the
+38-patch device series) supersedes these expectations; this script is kept for archaeology
+only and is no longer run by the macOS workflow.
 
 usage: check-muyu-gmu-port.py
 """
@@ -30,18 +30,18 @@ def check(name, ok, detail=""):
 
 
 def main():
-    inputs = json.loads((ROOT / "scripts/data/muyu-gmu-inputs.json").read_text())
-    with tempfile.TemporaryDirectory(prefix="muyu-gmu-") as tmp:
-        env = dict(os.environ, XNU_NATIVE_ADRENO="1")
-        run = subprocess.run([sys.executable, str(ROOT / "scripts/prepare-muyu-gmu.py"),
-                              "--out", tmp], env=env, capture_output=True, text=True)
-        check("prepare-muyu-gmu.py exits 0", run.returncode == 0, run.stderr[-400:])
-        if run.returncode != 0:
-            return
-        src = (Path(tmp) / "ShengGmuSource.h").read_text()
-        votes = (Path(tmp) / "ShengGmuVotesSource.h").read_text()
-        cmd = (Path(tmp) / "ShengGmuCommandDbSource.h").read_text()
-        report = json.loads((Path(tmp) / "muyu-gmu-report.json").read_text())
+    inputs = json.loads((ROOT / "scripts/data/muyu-gpu27-inputs.json").read_text())
+    env = dict(os.environ, XNU_NATIVE_ADRENO="1")
+    run = subprocess.run([sys.executable, str(ROOT / "scripts/prepare-muyu-gmu.py")],
+                         env=env, capture_output=True, text=True)
+    check("prepare-muyu-gmu.py exits 0", run.returncode == 0, run.stderr[-400:])
+    if run.returncode != 0:
+        return
+    out = ROOT / "build/sheng-gmu"
+    src = (out / "ShengGmuSource.h").read_text()
+    votes = (out / "ShengGmuVotesSource.h").read_text()
+    cmd = (out / "ShengGmuCommandDbSource.h").read_text()
+    report = json.loads((out / "muyu-gpu-report.json").read_text())
 
     def macro(text, name):
         m = re.search(r"#define\s+%s\s+\(?([^)\s]+(?:\)[^)\s]*)?\)?" % re.escape(name), text)
@@ -141,19 +141,21 @@ def main():
             include = picked["components"]["include"]
             archives = picked["kernel"]["archives"]
             want_archives = ["prepare-muyu-gmu.py", "component:Adreno740",
-                             "build-native-adreno-kits.py", "build-adreno740-accelerator.py"]
+                             "build-adreno740-kits.py", "build-adreno740-accelerator.py"]
+            want_components = ["Adreno740", "AdrenoMetal", "AdrenoFirmware", "AdrenoPM4",
+                               "ArmSmmu4K", "AirNir"]
             anchor = archives.index("build-fileset-release-reference.py --tree . --lto")
-            ok = (include[-2:] == ["Adreno740", "AdrenoMetal"]
+            ok = (include[-6:] == want_components
                   and archives[anchor - 4:anchor] == want_archives
                   and archives[anchor] == "build-fileset-release-reference.py --tree . --lto"
                   and picked["adt"]["chosen"]["gmu-memory"]["bytes"]["reg"]
                   == "000000c8000000000000000200000000")
-        check("select-muyu-gpu-board.py adds Adreno740/AdrenoMetal, the 4 archives and /chosen/gmu-memory (0xc8000000/32 MiB)",
+        check("select-muyu-gpu-board.py adds the full GM driver set, the 4 archives and /chosen/gmu-memory (0xc8000000/32 MiB)",
               ok, r1.stderr[-400:])
         r2 = subprocess.run([sys.executable, str(selector), str(board)], capture_output=True, text=True)
         check("select-muyu-gpu-board.py refuses a second application",
               r2.returncode != 0 and "exactly once" in r2.stderr)
-        # --no-accelerator leaves build-adreno740-accelerator.py out (no 24A446 IOAccelerator base ABI fixture yet)
+        # --no-accelerator is now only a bisect switch; the base driver archives stay the same.
         board2 = Path(tmp) / "board-noaccel.toml"
         shutil.copyfile(ROOT / "board.toml", board2)
         r3 = subprocess.run([sys.executable, str(selector), "--no-accelerator", str(board2)],
@@ -164,17 +166,17 @@ def main():
             a2 = picked2["kernel"]["archives"]
             anchor2 = a2.index("build-fileset-release-reference.py --tree . --lto")
             ok3 = (a2[anchor2 - 3:anchor2] == ["prepare-muyu-gmu.py", "component:Adreno740",
-                                               "build-native-adreno-kits.py"]
+                                               "build-adreno740-kits.py"]
                    and "build-adreno740-accelerator.py" not in a2
-                   and picked2["components"]["include"][-2:] == ["Adreno740", "AdrenoMetal"])
-        check("select-muyu-gpu-board.py --no-accelerator omits build-adreno740-accelerator.py", ok3, r3.stderr[-400:])
+                   and picked2["components"]["include"][-6:] == want_components)
+        check("select-muyu-gpu-board.py --no-accelerator omits only the accelerator archive", ok3, r3.stderr[-400:])
 
         # the GPU defconfig is the logo config + CONFIG_XNU_NATIVE_ADRENO: both selectors apply, GPU first.
         # build-muyu-gop-legacy-27.py compiles GpuPowerProbe.cpp against build/sheng-gmu and build/adreno740/include,
         # so the GPU archives must precede the display archive in [kernel] archives.
         board3 = Path(tmp) / "board-gpu-logo.toml"
         shutil.copyfile(ROOT / "board.toml", board3)
-        r4 = subprocess.run([sys.executable, str(selector), "--no-accelerator", str(board3)],
+        r4 = subprocess.run([sys.executable, str(selector), str(board3)],
                             capture_output=True, text=True)
         r5 = subprocess.run([sys.executable, str(ROOT / "scripts/select-muyu-logo-board.py"), str(board3)],
                             capture_output=True, text=True)
@@ -183,10 +185,12 @@ def main():
             picked3 = tomllib.loads(board3.read_text(encoding="utf-8"))
             a3 = picked3["kernel"]["archives"]
             anchor3 = a3.index("build-fileset-release-reference.py --tree . --lto")
-            ok4 = (a3[anchor3 - 4:anchor3] == ["prepare-muyu-gmu.py", "component:Adreno740",
-                                               "build-native-adreno-kits.py", "build-muyu-gop-legacy-27.py"]
-                   and picked3["components"]["include"][-5:] == ["Adreno740", "AdrenoMetal", "GopFramebuffer",
-                                                                 "QcomGeniSpi", "ShengNovatekTouch"]
+            ok4 = (a3[anchor3 - 5:anchor3] == ["prepare-muyu-gmu.py", "component:Adreno740",
+                                               "build-adreno740-kits.py", "build-adreno740-accelerator.py",
+                                               "build-muyu-gop-legacy-27.py"]
+                   and picked3["components"]["include"][-9:] == want_components + ["GopFramebuffer",
+                                                                                   "QcomGeniSpi",
+                                                                                   "ShengNovatekTouch"]
                    and picked3["kernel"].get("embedded_components") == {"GopFramebuffer": "build-muyu-gop-legacy-27.py"})
         check("GPU selector then logo selector: GPU archives precede the display archive (probe sees build/sheng-gmu)",
               ok4, (r4.stderr + r5.stderr)[-400:])

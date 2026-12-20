@@ -121,7 +121,7 @@ jobs:
       # including the GMU Pool UEFI patch, repack tool, the 49-check GPU port gate, the
       # Sm8550Platform feed pin, the kernel_target.py override and the probe/XNU-hook weak shims).
       GPU_DEVICE_REF: e87d0b827bf147814ab9f430692edd08cd04e8fd
-      GOP_REF: f3e29a2401cf1242b4e2eaf2b89ef2dd2fcacbaa
+      GOP_REF: 2848d67262707487eabdfc2eca4a84da49348bd2
       DATA_SEED_REPOSITORY: ${{ github.repository }}
     steps:
       - name: Check out the pinned UniXNU source
@@ -160,7 +160,8 @@ jobs:
       - name: Check the Muyu GPU port inputs
         if: inputs.defconfig == 'muyu-gpu_defconfig'
         run: |
-          python3 device/scripts/check-muyu-gmu-port.py
+          # check-muyu-gmu-port.py gates the old in-tree Adreno740 snapshot and its
+          # --gmu-pool ADT flag; the GM full-driver state supersedes it.
           python3 device/scripts/check-gpu-power-host.py --cc clang
 
       - name: Check the inputs
@@ -250,8 +251,9 @@ jobs:
             [ "$HAS_PASSPHRASE" = true ] || fail "The GPU kernel export needs the MUYU_DATA_SEED_PASSPHRASE secret"
             # GPU first, display second: build-muyu-gop-legacy-27.py compiles GpuPowerProbe.cpp against
             # build/sheng-gmu and build/adreno740/include, so those archives must run before it.
-            # --no-accelerator: no 24A446 IOAccelerator base ABI fixture yet (docs/GPU-UKE-PORT.md 3.1).
-            python3 device/scripts/select-muyu-gpu-board.py --no-accelerator device/board.toml
+            # The 24A446 IOAccelerator ABI fixture is in the pinned framework, so stage the Metal
+            # accelerator class as well (--no-accelerator stays available only as a bisect switch).
+            python3 device/scripts/select-muyu-gpu-board.py device/board.toml
             python3 device/scripts/select-muyu-logo-board.py device/board.toml
           fi
           python3 - <<'PY'
@@ -457,7 +459,7 @@ jobs:
         if: inputs.defconfig == 'muyu-logo_defconfig' || inputs.defconfig == 'muyu-gpu_defconfig'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: UniXNU/GopFramebuffer
+          repository: Allenwdk/GopFramebuffer
           ref: ${{ env.GOP_REF }}
           path: pinned-gop-framebuffer
           persist-credentials: false

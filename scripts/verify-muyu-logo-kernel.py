@@ -15,6 +15,7 @@ HID = '__ZN11IOHIDDevice10handleOpenEP9IOServicejPv'
 GOP_REVISIONS = {
     'e47c1b8de169cd2bd0b885c7d85e433010e3cdf2',
     'f3e29a2401cf1242b4e2eaf2b89ef2dd2fcacbaa',
+    '2848d67262707487eabdfc2eca4a84da49348bd2',
 }
 ABI = Path(__file__).with_name('data') / 'ipados-27.0.1-24A446/legacy-display.json'
 HID_ABI = ABI.with_name('hid-device.json')

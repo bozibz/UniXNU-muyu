@@ -13,6 +13,7 @@ control = runpy.run_path(str(Path(__file__).with_name('prepare-muyu-s0-disabled.
 FLAGS = ('sheng-smp=0 armcpu-spi-ipi=0 sheng-data-persist=0 sheng-log=0 native-ufs-root=1 '
          'native-ufs-allow-unverified=0 muyu-root-partition=unixnu')
 CONSOLE = FLAGS + ' muyu-panic-console=1 muyu-touch-drv=1 muyu-touch-latency=1'
+AKS = 'sheng-aks-sls=3 offline-key-events=1'
 
 
 def menu(console=CONSOLE, normal=FLAGS, default='xnu-console', initrd='Payloads/scratch-data.img'):
@@ -28,11 +29,30 @@ class S0MenuTests(unittest.TestCase):
         original = menu()
         updated, flags = module['s0_menu'](original)
         arg = module['ARG']
-        self.assertEqual(flags, f'{CONSOLE} {arg}')
+        self.assertEqual(flags, f'{CONSOLE} {AKS} {arg}')
         expected = tomllib.loads(original.decode())
+        expected['entry'][0]['args'] = f'{FLAGS} {AKS}'
         expected['entry'][1]['args'] = flags
         self.assertEqual(tomllib.loads(updated.decode()), expected)
-        self.assertEqual(updated.replace(f' {arg}"'.encode(), b'"'), original)
+        stripped = updated.replace(f' {AKS}'.encode(), b'').replace(f' {arg}"'.encode(), b'"')
+        self.assertEqual(stripped, original)
+
+    def test_replaces_existing_aks_values_once(self):
+        old = menu(normal=f'{FLAGS} sheng-aks-sls=0', console=f'{CONSOLE} sheng-aks-sls=0')
+        updated, _ = module['s0_menu'](old)
+        parsed = tomllib.loads(updated.decode())
+        for entry in parsed['entry']:
+            tokens = entry['args'].split()
+            self.assertEqual(tokens.count('sheng-aks-sls=3'), 1)
+            self.assertEqual(tokens.count('offline-key-events=1'), 1)
+            self.assertNotIn('sheng-aks-sls=0', tokens)
+
+    def test_drops_verbose_console_arguments(self):
+        original = menu(console=f'{CONSOLE} -v -bravearktextconsole')
+        updated, _ = module['s0_menu'](original)
+        for entry in tomllib.loads(updated.decode())['entry']:
+            self.assertNotIn('-v', entry['args'].split())
+            self.assertNotIn('-bravearktextconsole', entry['args'].split())
 
     def test_rejects_other_default_or_seed(self):
         for raw in (menu(default='xnu'), menu(initrd='Payloads/alternate-seed.img')):
@@ -57,8 +77,8 @@ class S0DisabledControlTests(unittest.TestCase):
         enabled, _ = module['s0_menu'](menu())
         disabled, offset = control['disabled_menu'](enabled)
         control['require_only_flag_change'](enabled, disabled, offset)
-        expected = tomllib.loads(menu().decode())
-        expected['entry'][1]['args'] += ' muyu-s0-diag=0'
+        expected = tomllib.loads(enabled.decode())
+        expected['entry'][1]['args'] = expected['entry'][1]['args'].replace('muyu-s0-diag=1', 'muyu-s0-diag=0')
         self.assertEqual(tomllib.loads(disabled.decode()), expected)
 
     def test_rejects_missing_misplaced_or_duplicate_switch(self):

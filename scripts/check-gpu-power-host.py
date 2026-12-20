@@ -12,4 +12,10 @@ with tempfile.TemporaryDirectory() as tmp:
     exe = Path(tmp) / 'gpb'
     subprocess.run(['cc', '-std=c11', '-Wall', '-Wextra', '-Werror', '-O1', '-fsanitize=address,undefined',
                     '-I', str(ROOT / 'package'), str(ROOT / 'package/GpuPowerBoardTests.c'), '-o', str(exe)], check=True)
-    print(subprocess.run([str(exe)], check=True, capture_output=True, text=True).stdout.strip())
+    result = subprocess.run([str(exe)], capture_output=True, text=True)
+    if result.stdout.strip():
+        print(result.stdout.strip())
+    if result.stderr.strip():
+        print(result.stderr.strip())
+    if result.returncode != 0:
+        raise SystemExit(result.returncode)

@@ -109,7 +109,7 @@ if component == 'NativeLegacyDisplay' and args.native_legacy_display_source:
     command += ['-iquote', str(ROOT / 'drivers/GopFramebuffer'), '-iquote', str(ROOT / 'kits/muyu')]
 if component == 'Adreno740':
     command += ['-I', str(ROOT / 'kits/ArmSmmu4K'), '-I', str(ROOT / 'kits/AdrenoPM4'),
-                '-I', str(ROOT / 'kits/muyu'), '-I', str(ROOT / 'kits/Sm7675Platform'),
+                '-I', str(ROOT / 'kits/muyu'), '-I', str(ROOT / 'kits/Sm8550Platform'),
                 '-I', str(ROOT / 'kits/AdrenoFirmware'), '-I', str(ROOT / 'build/sheng-gmu'),
                 '-I', str(ROOT / 'build/sheng-gpu-smmu')]
 # The XNU line decides which of a few changed kernel APIs the driver may use (see UfsXnuCompat.h).

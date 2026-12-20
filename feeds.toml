@@ -27,20 +27,6 @@ git = "https://github.com/Allenwdk/Adreno735.git"
 ref = "main"
 commit = "06c4c3a6fb54c528d3af46404232bd00719fdac4"
 
-# Adreno740's catalog entry depends on the Sm8550Platform kit, whose source_files
-# (ShengGmu.c, ShengGpuSmmu.c, ShengGmuCommandDb.c) the kernel preflight checks.
-# The catalog git source has no path, so it resolves to the repo root where those
-# files are not present. Pin it explicitly with path=kits/Sm8550Platform so fetch()
-# attaches the module to that subdirectory and the preflight finds the sources.
-# Same git+revision as the catalog pin, so it reuses the same checkout (no extra fetch).
-[[source]]
-name = "Sm8550Platform"
-kind = "kit"
-git = "https://github.com/UniXNU/UniXNU-sm8550-common.git"
-ref = "main"
-commit = "a9f45dc60c035084b95463781538380f4c3606c9"
-path = "kits/Sm8550Platform"
-
 [[source]]
 name = "GopFramebuffer"
 kind = "driver"

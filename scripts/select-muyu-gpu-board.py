@@ -49,12 +49,12 @@ from pathlib import Path
 import re
 import tomllib
 
-# Sm8550Platform is a core-catalog kit that Adreno740 depends on. Even though the
-# muyu build compiles the GMU/SMMU sources from the sm7675 feed (build-adreno740-kits.py),
-# the core's build-input preflight checks Adreno740's declared dependency and requires this
-# kit's source_files (ShengGmu.c, ShengGpuSmmu.c, ShengGmuCommandDb.c) to be present in the
-# tree. Declaring it here makes the core fetch UniXNU-sm8550-common @ a9f45dc, which the
-# core catalog pins, satisfying that preflight. Keep it last to match the GM porting.toml.
+# Sm8550Platform is a core-catalog kit that Adreno740 depends on. Its source_files
+# (ShengGmu.c, ShengGpuSmmu.c, ShengGmuCommandDb.c) are checked by the kernel
+# preflight. The device repository provides kits/Sm8550Platform (the sm7675 kit at
+# 032bcad2, including Sm7675Llcc.h and remoteproc/); feeds.resolve step 5 takes the
+# device directory before any git feed, so the catalog component links it directly.
+# Keep it last to match the GM porting.toml.
 COMPONENTS = ('Adreno740', 'AdrenoMetal', 'AdrenoFirmware', 'AdrenoPM4', 'ArmSmmu4K', 'AirNir',
               'Sm8550Platform')
 BASE_ARCHIVES = (

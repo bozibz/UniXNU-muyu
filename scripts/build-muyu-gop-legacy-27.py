@@ -570,7 +570,7 @@ hid_report = dict(source_pin=hid_pin, fixture_sha256=sha(hid_fixture), object_sh
 gpu_power_obj = OUT / 'GpuPowerProbe.o'
 compile_cpp(ROOT / 'kits/muyu/GpuPowerProbe.cpp', gpu_power_obj,
             *tuple(x for d in ('drivers/Adreno740', 'kits/ArmSmmu4K', 'kits/AdrenoFirmware',
-                               'kits/AdrenoPM4', 'kits/Sm7675Platform', 'build/sheng-gmu',
+                               'kits/AdrenoPM4', 'kits/Sm8550Platform', 'build/sheng-gmu',
                                'build/sheng-gpu-smmu') for x in ('-I', str(ROOT / d))))
 gpu_memory_pool_obj = OUT / 'GpuMemoryPool.o'
 compile_cpp(ROOT / 'kits/muyu/GpuMemoryPool.cpp', gpu_memory_pool_obj)
@@ -598,7 +598,7 @@ run([objcopy, '--remove-section=__DATA,__mod_init_func',
      keyevents / 'AppleKeyStoreState.o', keyevents_late])
 
 KITS = ROOT / 'kits/muyu'
-remoteproc = ROOT / 'kits/Sm7675Platform/remoteproc'
+remoteproc = ROOT / 'kits/Sm8550Platform/remoteproc'
 
 usb_abi = json.loads(Path(__file__).resolve().with_name('usb-xdci-24A446.json').read_text())
 usb_slots = [(int(t, 16), int(d, 16)) for t, d in usb_abi['slots']]
@@ -757,7 +757,7 @@ usb_late = USB_OUT / 'QcomDwc3.late.o'
 run([objcopy, '--remove-section=__DATA,__mod_init_func', '--globalize-symbol=__GLOBAL__sub_I_QcomDwc3.cpp',
      USB_OUT / 'QcomDwc3.o', usb_late])
 # veryu USB support: Geni I2C for the WCD USBSS path, QcomRpmh/Glink/Qmp
-# protocol cores from the existing Sm7675Platform kit, and the AppsSmmu mutex
+# protocol cores from the existing Sm8550Platform kit, and the AppsSmmu mutex
 # / GCC read-clear-set helper QcomDwc3 expects.
 usb_support_objects = [usb_late, USB_OUT / 'usb-bindings.o', USB_OUT / 'usb-addresses.o',
                        USB_OUT / 'UsbProbe.o']

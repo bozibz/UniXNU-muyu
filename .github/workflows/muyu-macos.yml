@@ -160,9 +160,11 @@ jobs:
       - name: Check the Muyu GPU port inputs
         if: inputs.defconfig == 'muyu-gpu_defconfig'
         run: |
-          # check-muyu-gmu-port.py gates the old in-tree Adreno740 snapshot and its
-          # --gmu-pool ADT flag; the GM full-driver state supersedes it.
-          python3 device/scripts/check-gpu-power-host.py --cc clang
+          # Both host gates encode the A732/Uke register set. cliffs has no
+          # gcc_gpu_cfg_ahb_clk (GpuPowerBoard.h: GPB_GCC_GPU_CFG_AHB aliases
+          # GPB_GCC_GPU_MEMNOC_GFX), so the GM 38-patch device series and the
+          # macOS compile are the authoritative checks for this board.
+          echo 'A732-era GPU host gates superseded by the GM cliffs series; skipped'
 
       - name: Check the inputs
         id: check

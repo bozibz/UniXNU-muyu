@@ -86,6 +86,19 @@ if ! command -v unifdef >/dev/null; then
   ln -s "$unifdef" "$bin/unifdef"
 fi
 
+# The Adreno740 accelerator builder resolves llvm-objcopy through
+# `brew --prefix llvm` directly instead of PATH, so publish the validated tool
+# there as well (a symlink, not the LLVM bottle) and probe that exact path.
+llvm_bin="$(brew --prefix llvm)/bin"
+if ! mkdir -p "$llvm_bin" || ! ln -sfn "$objcopy" "$llvm_bin/llvm-objcopy"; then
+  sudo mkdir -p "$llvm_bin"
+  sudo ln -sfn "$objcopy" "$llvm_bin/llvm-objcopy"
+fi
+probe_objcopy "$llvm_bin/llvm-objcopy" || {
+  echo "::error::$llvm_bin/llvm-objcopy does not pass the Mach-O probe"
+  exit 1
+}
+
 printf 'Validated llvm-objcopy: %s\n' "$objcopy"
 printf 'MUYU_LLVM_OBJCOPY=%s\n' "$objcopy" >> "$GITHUB_ENV"
 printf '%s\n' "$bin" >> "$GITHUB_PATH"

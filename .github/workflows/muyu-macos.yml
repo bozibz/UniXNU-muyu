@@ -118,9 +118,9 @@ jobs:
       DEVICE_REF: cdab482a3e4906f6e3e13d092000c7b8f14402f6
       LOGO_DEVICE_REF: 5068a49899d901b00728ced688a55a67b8c9f49b
       # muyu-gpu_defconfig: muyu-logo_defconfig + CONFIG_XNU_NATIVE_ADRENO (the GPU branch commit,
-      # including the GMU Pool UEFI patch, repack tool, the 49-check GPU port gate, the
-      # Sm8550Platform feed pin, the kernel_target.py override and the probe/XNU-hook weak shims).
-      GPU_DEVICE_REF: a8ed32f036a870130d93d9ff552ae7828632040f
+      # including the GMU Pool UEFI patch, repack tool, the 49-check GPU port gate, the device
+      # Sm8550Platform kit, the kernel_target.py override and the probe/XNU-hook weak shims).
+      GPU_DEVICE_REF: 7fbf6b8252492f8313ee4c700c35fc6a1e9dd8f1
       GOP_REF: 2848d67262707487eabdfc2eca4a84da49348bd2
       DATA_SEED_REPOSITORY: ${{ github.repository }}
     steps:
@@ -504,6 +504,34 @@ jobs:
           nvt=device/drivers/ShengNovatekTouch
           clang -std=c11 -Wall -Wextra -Werror "$nvt/NvtProtocol.c" "$nvt/Test/nvt-protocol.c" -o "$RUNNER_TEMP/muyu-nvt-protocol-test"
           "$RUNNER_TEMP/muyu-nvt-protocol-test" "$fw"
+
+      - name: Provide the Muyu GPU firmware
+        if: inputs.defconfig == 'muyu-gpu_defconfig'
+        env:
+          # Private gen71100 triplet, the same files the GPU kits embed. Split across three
+          # secrets because GitHub caps one secret at 48 KB; nothing enters Git.
+          MUYU_GPU_FIRMWARE_B64_1: ${{ secrets.MUYU_GPU_FIRMWARE_B64_1 }}
+          MUYU_GPU_FIRMWARE_B64_2: ${{ secrets.MUYU_GPU_FIRMWARE_B64_2 }}
+          MUYU_GPU_FIRMWARE_B64_3: ${{ secrets.MUYU_GPU_FIRMWARE_B64_3 }}
+        run: |
+          set -euo pipefail
+          payload="${MUYU_GPU_FIRMWARE_B64_1}${MUYU_GPU_FIRMWARE_B64_2}${MUYU_GPU_FIRMWARE_B64_3}"
+          test -n "$payload" || { echo '::error::MUYU_GPU_FIRMWARE_B64_* is not set'; exit 1; }
+          mkdir -p device/.cache/firmware/muyu-gpu
+          printf '%s' "$payload" | python3 -c 'import base64, sys; sys.stdout.buffer.write(base64.b64decode(sys.stdin.read()))' > "$RUNNER_TEMP/muyu-gpu-firmware.tar.gz"
+          tar -xzf "$RUNNER_TEMP/muyu-gpu-firmware.tar.gz" -C device/.cache/firmware/muyu-gpu
+          rm -f "$RUNNER_TEMP/muyu-gpu-firmware.tar.gz"
+          python3 - <<'PY'
+          import hashlib, json
+          from pathlib import Path
+          pins = json.loads(Path('device/scripts/data/muyu-gpu27-inputs.json').read_text())['firmware']
+          for role in ('gmu', 'sqe', 'zap'):
+              pin = pins[role]
+              blob = (Path('device/.cache/firmware/muyu-gpu') / pin['name']).read_bytes()
+              if len(blob) != pin['bytes'] or hashlib.sha256(blob).hexdigest() != pin['sha256']:
+                  raise SystemExit('firmware %s does not match its pin' % pin['name'])
+          print('PASS: GPU firmware pins verified')
+          PY
 
       - name: Build kernel
         id: kernel

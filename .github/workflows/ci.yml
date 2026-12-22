@@ -68,3 +68,29 @@ jobs:
       - name: Apply the XNU patch set to a clean tree
         working-directory: UniXNU-braveark
         run: bash scripts/check-xnu-patch-set.sh
+
+  # The ported power/SPMI helpers are host-tested against software register
+  # models: no device, no cross-compiler, no macOS. Each script compiles its
+  # test with the runner's cc/c++ and fails on a mismatch.
+  host-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Check out the device repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Run the host tests
+        run: |
+          python3 scripts/check-sheng-ufs-gcc-offsets.py
+          python3 scripts/check-mm-votes-host.py
+          python3 scripts/check-mm-backend-host.py
+          python3 scripts/check-spmi-host.py
+          python3 scripts/check-spmi-observer-host.py
+          python3 scripts/check-scm-lock-host.py
+          python3 scripts/check-ufs-sleep-clocks-host.py

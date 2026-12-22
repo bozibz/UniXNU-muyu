@@ -185,6 +185,41 @@ static void test_votes(void) {
     CHECK(lock == 0);
 }
 
+// Two clients (video and camera) over one set of words and one DRV-2 model: the
+// vote sent is the maximum of the needs, and a release never drops the other's.
+static void test_two_clients(void) {
+    struct model m;
+    uint8_t db[512];
+    volatile uint32_t words[PIANO_MM_WORDS] = {0};
+    volatile uint32_t lock = 0;
+    MuyuRpmhRscIo io = { &m, rd, wr, delay_us };
+    MuyuMmBackend a, b;
+
+    idle_model(&m);
+    build_db(db, sizeof db);
+    CHECK(muyu_mm_backend_init(&a, words, &lock, 0x56494445u, PIANO_MM_VIDEO, db, sizeof db, &io,
+                               1u << MUYU_RSC_WINDOW, sleep_ms, 0) == 0);
+    CHECK(muyu_mm_backend_init(&b, words, &lock, 0x43414d31u, PIANO_MM_CAMERA, db, sizeof db, &io,
+                               1u << MUYU_RSC_WINDOW, sleep_ms, 0) == 0);
+
+    CHECK(piano_mm_votes_rails(&a.votes, 0x80, 0x40) == 0);
+    CHECK(m.tcs[0].data[0] == 4u && m.tcs[0].data[1] == 3u);
+    CHECK(piano_mm_votes_rails(&b.votes, 0x140, 0x60) == 0);
+    CHECK(m.tcs[0].data[0] == 5u && m.tcs[0].data[1] == 4u);   // the maximum of the needs
+    CHECK(words[PIANO_MM_TRANSACTIONS] == 2u);
+
+    // The video client releases: the camera still holds both, so nothing changes and nothing is sent.
+    CHECK(piano_mm_votes_rails(&a.votes, 0, 0) == 0);
+    CHECK(piano_mm_holders(&b.votes, PIANO_MM_MXC) == 1u << PIANO_MM_CAMERA);
+    CHECK(words[PIANO_MM_TRANSACTIONS] == 2u);
+
+    // The last release votes both rails off.
+    CHECK(piano_mm_votes_rails(&b.votes, 0, 0) == 0);
+    CHECK(m.tcs[0].data[0] == 0u && m.tcs[0].data[1] == 0u);
+    CHECK(words[PIANO_MM_TRANSACTIONS] == 3u);
+    CHECK(lock == 0 && words[piano_mm_sent_index(PIANO_MM_MXC)] == 0u);
+}
+
 static void test_init_failures(void) {
     struct model m;
     uint8_t db[512];
@@ -208,6 +243,7 @@ static void test_init_failures(void) {
 
 int main(void) {
     test_votes();
+    test_two_clients();
     test_init_failures();
     if (failures) {
         printf("MuyuMmBackend host tests: %d failure(s)\n", failures);

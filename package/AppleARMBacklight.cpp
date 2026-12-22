@@ -720,10 +720,8 @@ class ShengBacklight : public IOService {
             return;
         }
         published = true;
-        // Boot default: the panel comes up at full brightness. The level the firmware
-        // left is still recorded in native_backlight_stats[3]/[4], but CoreBrightness
-        // takes over with its own (saved or default) level as soon as it asks.
-        level = to = target = kMaxLevel;
+        const int32_t read = native_backlight_stats[3] >= 0 ? native_backlight_stats[3] : native_backlight_stats[4];
+        level = to = target = read >= 0 ? (uint32_t)read : kMaxLevel / 2;
         // CoreBrightness finds the backlight by backlight-control = true and takes it for the built-in display's only when
         // IOObjectConformsTo(service, "AppleARMBacklight") holds (CBDisplayContaineriOS findBacklight). Only for the built-in display
         // does CoreBrightness start the libEDR server (com.apple.libEDR.Notification) that QuartzCore's IOMFBServer sends to

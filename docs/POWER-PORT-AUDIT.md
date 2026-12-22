@@ -281,9 +281,25 @@ Ours (`package/UkeGpuSystemCache.h`, `kits/Sm8550Platform/Sm7675Llcc.h`):
   - Our GBIF SCACHE values (`0x2500`, `0x1294a529`) are byte-for-byte
     7promac's `MuyuGpuLlcc.h` constants, so the two trees agree on that
     register convention.
-  - Still not visible in the log: the slice KiB policy (3096/512 vs
-    3200/256), the ATTR base/stride actually used, and ISLAND1 status. Those
-    need a read-only probe that prints addresses, not just active bits.
+  - The source snapshot of that image
+    (`E:\muyu-uke-gpu-gm171-20261219\source\muyu-gpu-4741be21.tar.gz`,
+    extracted to `E:\muyu-work\tmp\gm171-src`) pins
+    `UkeLlccPolicy{{9,3096,0},{11,512,1}}` and broadcast `0x25800000`
+    (identical to the repo): the desktop boot ran 3096/512, not 3200/256.
+    3200/256 is therefore unproven here, not disproven - do not switch
+    without a reason.
+  - The later LLCC report in the same snapshot's `docs/GPU-SCANOUT-20261216.md`
+    (108 s) shows `gpu9 active=f>f attr=0/32000010/3fff htw11 active=f>f
+    attr=0/4000018/3fff`: ATTR2 reads back `0x3fff` on device for both slices
+    (our helper's expected policy value), with ATTR1 `0x32000010` /
+    `0x04000018` recorded.
+  - The kernel 0061/0064 constants (`0x26800000` broadcast, 64-byte ATTR
+    stride, bank0 `0x24800000`) are SM8750-shaped and sit outside this SoC's
+    DT windows (`0x25000000/0x800000` + `0x25800000/0x200000`); they must be
+    adapted to cliffs before any ISLAND1 reservation work, not copied.
+  - Still not visible in any log: the slice KiB policy on silicon (only the
+    driver's choice), the ATTR address/stride that the hardware actually
+    decodes beyond the driver's own reads, and ISLAND1 status.
 - Kernel 0061/0064 ISLAND1 addresses conflict with `MuyuGpuLlcc.h`:
   - kernel `PIANO_LLCC_BROADCAST 0x26800000`, `PIANO_LLCC_TRP_ATTR 0x41000`,
     `ISLAND1=12`, 64-byte stride -> ATTR0 `0x26841300`, ATTR1

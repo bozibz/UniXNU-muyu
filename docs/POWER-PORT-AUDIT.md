@@ -424,9 +424,11 @@ Phase 6; keep `sleep-disabled`-equivalent defaults and do not add
 
 ### Phase 1 - UFS power correctness (small, low risk)
 1. Rebuild/validate `drivers/ShengUfs` with corrected GCC-relative offsets;
-   add a host test or static check that `GCC_BASE + GCC_UFS_PHY_GDSCR ==
-   0x177004` and `GCC_BASE + GCC_UFS_MEM_PHY_GDSCR == 0x19e000`, and that
-   `inspect()` never adds GCC_BASE twice.
+   static check `scripts/check-sheng-ufs-gcc-offsets.py` (added) pins
+   `GCC_BASE + GCC_UFS_PHY_GDSCR == 0x177004` and
+   `GCC_BASE + GCC_UFS_MEM_PHY_GDSCR == 0x19e000`, verifies every branch
+   register sits in the mapped 0x77000 page, and checks `inspect()` subtracts
+   the block base / never folds GCC_BASE twice.
 2. Cross-check every GCC register our UFS code touches against 7promac
    `UfsSleepClocks.h` / `Muyu.h` (CBCR bits, GDSC sw-collapse/retain-ff/
    PwrOn, poll budgets 10 us/200 us/2000 us) and Linux `gcc-sm8750`.
@@ -505,8 +507,9 @@ Phase 6; keep `sleep-disabled`-equivalent defaults and do not add
 `ShengGmuHostTests.c`, `ShengGmuVotesHostTests.c`,
 `ShengGmuCommandDbHostTests.c`, `MuyuGmuSmmuHostTests.c`,
 `MuyuThermalHostTests.c`, `MuyuA735HwcgHostTests.c`, `TouchBoardTests.c`,
-`scripts/check-muyu-rpmh-host.py`. Add: UFS GCC offset check; `PianoMmVotes`
-core; `PianoSpmi` observer/arbiter core; `PianoWcnRails` table/refcount.
+`scripts/check-muyu-rpmh-host.py`. Added: `scripts/check-sheng-ufs-gcc-offsets.py`
+(static, no compiler needed). Add next: `PianoMmVotes` core; `PianoSpmi`
+observer/arbiter core; `PianoWcnRails` table/refcount.
 
 ## 6. Open items / device verification needed
 

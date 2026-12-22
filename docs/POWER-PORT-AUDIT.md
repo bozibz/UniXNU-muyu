@@ -585,9 +585,11 @@ and `scripts/check-ufs-sleep-clocks-host.py` (runs
 over `PowerStartup.h` + `PowerHold.h`) and `scripts/check-wcn-rails-host.py`
 (runs `package/PianoWcnRailsHostTests.cpp` with the board's rail table) and
 `scripts/check-gop-panel-power-host.py` (runs
-`drivers/GopFramebuffer/tests/GopPanelPowerHostTests.cpp`). The `host-tests`
-job of `.github/workflows/ci.yml` runs all eleven on ubuntu-latest, so a
-ported helper that drifts fails CI without a device or a macOS runner.
+`drivers/GopFramebuffer/tests/GopPanelPowerHostTests.cpp`) and
+`scripts/check-bt-rpmh-host.py` (runs `package/BtRpmhHostTests.cpp` over
+`CmdDb.h` + `BtRpmh.h`). The `host-tests` job of `.github/workflows/ci.yml`
+runs all twelve on ubuntu-latest, so a ported helper that drifts fails CI
+without a device or a macOS runner.
 
 ## 6. Open items / device verification needed
 

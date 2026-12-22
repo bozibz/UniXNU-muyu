@@ -98,3 +98,4 @@ jobs:
           python3 scripts/check-power-models-host.py
           python3 scripts/check-wcn-rails-host.py
           python3 scripts/check-gop-panel-power-host.py
+          python3 scripts/check-bt-rpmh-host.py

@@ -102,6 +102,13 @@ typedef struct {
     void (*delay_us)(void *cookie, unsigned us);
 } MuyuRpmhRscIo;
 
+// One RPMh command: the cmd-db resource address (ACCL_TYPE bits preserved)
+// and the data word (an ARC selector, or a BCM command word).
+typedef struct {
+    uint32_t address;
+    uint32_t data;
+} MuyuRpmhRscCmd;
+
 typedef enum {
     MuyuRpmhRscSuccess = 0,
     MuyuRpmhRscArgument,
@@ -163,6 +170,17 @@ typedef struct {
 unsigned MuyuRpmhRscListArcs(const uint8_t *cmd_db, size_t bytes, uint32_t version,
                              MuyuRpmhRscEntry *out, unsigned max);
 
+// The one DRV-2 transaction every voter goes through: send count commands
+// (1..MUYU_RSC_MAX_CMDS, and no more than the RSC's ncpt) in a single idle
+// ACTIVE TCS, wait for every command's completion, then clean the TCS up.
+// Commands are written in order, so a parent rail must come before its child.
+// The caller serialises transactions (DRV-2 is shared by every driver in the
+// system; see docs/POWER-PORT-AUDIT.md section 2.1).
+MuyuRpmhRscStatus MuyuRpmhRscBatch(const MuyuRpmhRscIo *io, unsigned have,
+                                   const MuyuRpmhRscCmd *cmds, unsigned count,
+                                   MuyuRpmhRscResult *out);
+
+// The GX vote: gfx.lvl (parent), then mxc.lvl (the GDSC parent), as one batch.
 MuyuRpmhRscStatus MuyuRpmhRscVoteGx(const MuyuRpmhRscIo *io, unsigned have,
                                     const MuyuRpmhRscArcs *arcs, MuyuRpmhRscResult *out);
 

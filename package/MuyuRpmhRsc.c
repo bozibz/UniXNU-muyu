@@ -227,11 +227,11 @@ static MuyuRpmhRscStatus tcs_write_sync(const MuyuRpmhRscIo *io, uint32_t reg, u
     return MuyuRpmhRscTimeout;
 }
 
-MuyuRpmhRscStatus MuyuRpmhRscVoteGx(const MuyuRpmhRscIo *io, unsigned have,
-                                    const MuyuRpmhRscArcs *arcs, MuyuRpmhRscResult *out) {
-    if (!io || !arcs || !out || !arcs->both_present) return MuyuRpmhRscArgument;
+MuyuRpmhRscStatus MuyuRpmhRscBatch(const MuyuRpmhRscIo *io, unsigned have,
+                                   const MuyuRpmhRscCmd *cmds, unsigned count,
+                                   MuyuRpmhRscResult *out) {
+    if (!io || !cmds || !out || count == 0 || count > MUYU_RSC_MAX_CMDS) return MuyuRpmhRscArgument;
     memset(out, 0, sizeof *out);
-    out->arcs = *arcs;
     if (!(have & (1u << MUYU_RSC_WINDOW))) return MuyuRpmhRscMap;
     MuyuRpmhRscStatus st = MuyuRpmhRscSuccess;
 
@@ -245,7 +245,7 @@ MuyuRpmhRscStatus MuyuRpmhRscVoteGx(const MuyuRpmhRscIo *io, unsigned have,
     out->max_tcs = (out->tcs_config >> (6u * MUYU_RSC_DRV_ID)) & 0x3fu;
     out->ncpt = (out->tcs_config >> 27u) & 0x1fu;
     if (out->max_tcs == 0 || out->max_tcs < MUYU_RSC_ACTIVE_TCS_FIRST + MUYU_RSC_ACTIVE_TCS_COUNT ||
-        out->ncpt < 2u)
+        out->ncpt < count)
         return MuyuRpmhRscConfig;
 
     // find_free_tcs: pick an ACTIVE TCS whose STATUS is nonzero (idle), with
@@ -276,24 +276,25 @@ MuyuRpmhRscStatus MuyuRpmhRscVoteGx(const MuyuRpmhRscIo *io, unsigned have,
     if (io_write(io, MUYU_RSC_WINDOW, tcs_off(MUYU_RSC_IRQ_ENABLE, 0), out->irq_enable_after))
         return MuyuRpmhRscIoError;
 
-    // __tcs_buffer_write: slot 0 = gfx.lvl (parent), slot 1 = mxc.lvl (GDSC
-    // parent). Both ARC commands carry wait=true, so each asks for a response.
-    uint32_t msgid = MUYU_RSC_CMD_MSGID_LEN | MUYU_RSC_CMD_MSGID_WRITE | MUYU_RSC_CMD_MSGID_RESP_REQ;
-    out->msgid[0] = msgid; out->addr[0] = arcs->gfx.address; out->data[0] = arcs->gfx.selector;
-    out->msgid[1] = msgid; out->addr[1] = arcs->mxc.address; out->data[1] = arcs->mxc.selector;
-    if (io_write(io, MUYU_RSC_WINDOW, cmd_off(MUYU_RSC_CMD_MSGID, tcs, 0), msgid)) return MuyuRpmhRscIoError;
-    if (io_write(io, MUYU_RSC_WINDOW, cmd_off(MUYU_RSC_CMD_ADDR, tcs, 0), out->addr[0])) return MuyuRpmhRscIoError;
-    if (io_write(io, MUYU_RSC_WINDOW, cmd_off(MUYU_RSC_CMD_DATA, tcs, 0), out->data[0])) return MuyuRpmhRscIoError;
-    if (io_write(io, MUYU_RSC_WINDOW, cmd_off(MUYU_RSC_CMD_MSGID, tcs, 1), msgid)) return MuyuRpmhRscIoError;
-    if (io_write(io, MUYU_RSC_WINDOW, cmd_off(MUYU_RSC_CMD_ADDR, tcs, 1), out->addr[1])) return MuyuRpmhRscIoError;
-    if (io_write(io, MUYU_RSC_WINDOW, cmd_off(MUYU_RSC_CMD_DATA, tcs, 1), out->data[1])) return MuyuRpmhRscIoError;
+    // __tcs_buffer_write: every command carries wait=true, so each asks for a
+    // response; the caller's order is kept (a parent rail first).
+    const uint32_t msgid = MUYU_RSC_CMD_MSGID_LEN | MUYU_RSC_CMD_MSGID_WRITE | MUYU_RSC_CMD_MSGID_RESP_REQ;
+    for (unsigned i = 0; i < count; ++i) {
+        out->msgid[i] = msgid;
+        out->addr[i] = cmds[i].address;
+        out->data[i] = cmds[i].data;
+        if (io_write(io, MUYU_RSC_WINDOW, cmd_off(MUYU_RSC_CMD_MSGID, tcs, i), msgid)) return MuyuRpmhRscIoError;
+        if (io_write(io, MUYU_RSC_WINDOW, cmd_off(MUYU_RSC_CMD_ADDR, tcs, i), cmds[i].address)) return MuyuRpmhRscIoError;
+        if (io_write(io, MUYU_RSC_WINDOW, cmd_off(MUYU_RSC_CMD_DATA, tcs, i), cmds[i].data)) return MuyuRpmhRscIoError;
+    }
 
     uint32_t wfc = 0, ce = 0;
+    const uint32_t bits = (1u << count) - 1u;
     if (tcs_read(io, MUYU_RSC_CMD_WAIT_FOR_CMPL, tcs, &wfc)) return MuyuRpmhRscIoError;
-    wfc |= (1u << 0) | (1u << 1);
+    wfc |= bits;
     if (io_write(io, MUYU_RSC_WINDOW, tcs_off(MUYU_RSC_CMD_WAIT_FOR_CMPL, tcs), wfc)) return MuyuRpmhRscIoError;
     if (tcs_read(io, MUYU_RSC_CMD_ENABLE, tcs, &ce)) return MuyuRpmhRscIoError;
-    ce |= (1u << 0) | (1u << 1);
+    ce |= bits;
     if (io_write(io, MUYU_RSC_WINDOW, tcs_off(MUYU_RSC_CMD_ENABLE, tcs), ce)) return MuyuRpmhRscIoError;
     out->wait_for_compl = wfc;
     out->cmd_enable = ce;
@@ -312,16 +313,17 @@ MuyuRpmhRscStatus MuyuRpmhRscVoteGx(const MuyuRpmhRscIo *io, unsigned have,
                  MUYU_RSC_CONTROL_ENABLE | MUYU_RSC_CONTROL_TRIGGER)) return MuyuRpmhRscIoError;
     if (tcs_read(io, MUYU_RSC_CONTROL, tcs, &out->after_control)) return MuyuRpmhRscIoError;
 
-    // Poll both slots for ISSUED|COMPL (wait_for_compl=1, no IRQ handler yet).
+    // Poll every slot for ISSUED|COMPL (wait_for_compl=1, no IRQ handler yet).
     unsigned done = 0;
     for (unsigned i = 0; i < 100000u; ++i) {
-        uint32_t st0 = 0, st1 = 0;
-        if (tcs_read(io, MUYU_RSC_CMD_STATUS, tcs, &st0)) return MuyuRpmhRscIoError;
-        if (tcs_read(io, MUYU_RSC_CMD_STATUS + MUYU_RSC_CMD_OFFSET, tcs, &st1)) return MuyuRpmhRscIoError;
-        out->cmd_status[0] = st0;
-        out->cmd_status[1] = st1;
-        if ((st0 & MUYU_RSC_CMD_STATUS_ACK) == MUYU_RSC_CMD_STATUS_ACK &&
-            (st1 & MUYU_RSC_CMD_STATUS_ACK) == MUYU_RSC_CMD_STATUS_ACK) { done = 1; break; }
+        unsigned acked = 0;
+        for (unsigned c = 0; c < count; ++c) {
+            uint32_t st = 0;
+            if (tcs_read(io, MUYU_RSC_CMD_STATUS + c * MUYU_RSC_CMD_OFFSET, tcs, &st)) return MuyuRpmhRscIoError;
+            out->cmd_status[c] = st;
+            if ((st & MUYU_RSC_CMD_STATUS_ACK) == MUYU_RSC_CMD_STATUS_ACK) ++acked;
+        }
+        if (acked == count) { done = 1; break; }
         io_delay(io, 10u);
         ++out->command_polls;
     }
@@ -339,4 +341,16 @@ MuyuRpmhRscStatus MuyuRpmhRscVoteGx(const MuyuRpmhRscIo *io, unsigned have,
     if (io_write(io, MUYU_RSC_WINDOW, tcs_off(MUYU_RSC_IRQ_ENABLE, 0), out->irq_enable_before)) { out->cleanup_io_error = 1; return MuyuRpmhRscIoError; }
     out->irq_enable_after = out->irq_enable_before;
     return MuyuRpmhRscSuccess;
+}
+
+MuyuRpmhRscStatus MuyuRpmhRscVoteGx(const MuyuRpmhRscIo *io, unsigned have,
+                                    const MuyuRpmhRscArcs *arcs, MuyuRpmhRscResult *out) {
+    if (!io || !arcs || !out || !arcs->both_present) return MuyuRpmhRscArgument;
+    const MuyuRpmhRscCmd cmds[2] = {
+        {arcs->gfx.address, arcs->gfx.selector},
+        {arcs->mxc.address, arcs->mxc.selector},
+    };
+    MuyuRpmhRscStatus st = MuyuRpmhRscBatch(io, have, cmds, 2, out);
+    out->arcs = *arcs;
+    return st;
 }

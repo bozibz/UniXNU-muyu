@@ -18,9 +18,9 @@ struct model {
     uint32_t irq_enable;                  // tcs_base + 0x00 (IRQ mask)
     struct {
         uint32_t wait, control, status, enable;
-        uint32_t msgid[2], addr[2], data[2], cmd_status[2];
+        uint32_t msgid[MUYU_RSC_MAX_CMDS], addr[MUYU_RSC_MAX_CMDS], data[MUYU_RSC_MAX_CMDS], cmd_status[MUYU_RSC_MAX_CMDS];
     } tcs[3];
-    unsigned pending_ack, pending_tcs;
+    unsigned pending_ack, pending_tcs, pending_count;
     unsigned no_ack;
     unsigned writable_fail_offset;
     unsigned read_fail_offset;
@@ -72,7 +72,7 @@ static int rd(void *c, unsigned window, uint32_t off, uint32_t *out) {
     if (r >= (int)MUYU_RSC_CMD_MSGID && r < (int)(MUYU_RSC_CMD_MSGID + 4 * MUYU_RSC_CMD_OFFSET)) {
         unsigned slot = (unsigned)(r - MUYU_RSC_CMD_MSGID) / MUYU_RSC_CMD_OFFSET;
         unsigned field = (unsigned)(r - MUYU_RSC_CMD_MSGID) % MUYU_RSC_CMD_OFFSET;
-        if (slot > 1 || field % 4) return -1;
+        if (slot >= MUYU_RSC_MAX_CMDS || field % 4) return -1;
         switch (field) {
         case 0: *out = m->tcs[i].msgid[slot]; return 0;
         case 4: *out = m->tcs[i].addr[slot]; return 0;
@@ -109,6 +109,8 @@ static int wr(void *c, unsigned window, uint32_t off, uint32_t val) {
         m->tcs[i].control = val;
         if ((val & MUYU_RSC_CONTROL_TRIGGER) && (val & MUYU_RSC_CONTROL_ENABLE)) {
             m->pending_ack = 1; m->pending_tcs = i;
+            m->pending_count = 0;
+            for (uint32_t w = m->tcs[i].wait; w; w &= w - 1) ++m->pending_count;
             m->tcs[i].status = 0;                  // busy until the delay ack
         }
         return 0;
@@ -118,7 +120,7 @@ static int wr(void *c, unsigned window, uint32_t off, uint32_t val) {
     if (r >= (int)MUYU_RSC_CMD_MSGID && r < (int)(MUYU_RSC_CMD_MSGID + 4 * MUYU_RSC_CMD_OFFSET)) {
         unsigned slot = (unsigned)(r - MUYU_RSC_CMD_MSGID) / MUYU_RSC_CMD_OFFSET;
         unsigned field = (unsigned)(r - MUYU_RSC_CMD_MSGID) % MUYU_RSC_CMD_OFFSET;
-        if (slot > 1 || field % 4) return -1;
+        if (slot >= MUYU_RSC_MAX_CMDS || field % 4) return -1;
         switch (field) {
         case 0: m->tcs[i].msgid[slot] = val; return 0;
         case 4: m->tcs[i].addr[slot] = val; return 0;
@@ -134,8 +136,8 @@ static void delay_us(void *c, unsigned us) {
     ++m->delays;
     (void)us;
     if (m->pending_ack && !m->no_ack) {
-        m->tcs[m->pending_tcs].cmd_status[0] = MUYU_RSC_CMD_STATUS_ACK;
-        m->tcs[m->pending_tcs].cmd_status[1] = MUYU_RSC_CMD_STATUS_ACK;
+        for (unsigned i = 0; i < m->pending_count; ++i)
+            m->tcs[m->pending_tcs].cmd_status[i] = MUYU_RSC_CMD_STATUS_ACK;
         m->tcs[m->pending_tcs].status = 1;
         m->pending_ack = 0;
     }
@@ -314,7 +316,7 @@ static void test_vote_timeout(void) {
 
 static void test_vote_version_and_config(void) {
     struct model m;
-    MuyuRpmhRscArcs arcs;
+    MuyuRpmhRscArcs arcs = {0};
     MuyuRpmhRscResult r;
     MuyuRpmhRscIo io = { &m, rd, wr, delay_us };
     idle_model(&m); m.rsc_id = 2u << 16;
@@ -326,7 +328,7 @@ static void test_vote_version_and_config(void) {
 
 static void test_vote_map_and_argument(void) {
     struct model m;
-    MuyuRpmhRscArcs arcs;
+    MuyuRpmhRscArcs arcs = {0};
     MuyuRpmhRscResult r;
     MuyuRpmhRscIo io = { &m, rd, wr, delay_us };
     idle_model(&m);
@@ -340,7 +342,7 @@ static void test_vote_map_and_argument(void) {
 
 static void test_vote_io_errors(void) {
     struct model m;
-    MuyuRpmhRscArcs arcs;
+    MuyuRpmhRscArcs arcs = {0};
     MuyuRpmhRscResult r;
     MuyuRpmhRscIo io = { &m, rd, wr, delay_us };
     idle_model(&m); m.read_fail_offset = 0;
@@ -349,6 +351,49 @@ static void test_vote_io_errors(void) {
     idle_model(&m); m.writable_fail_offset = TCS_BASE + 0x08;   // cleanup irq_clear
     CHECK(MuyuRpmhRscVoteGx(&io, 1u << MUYU_RSC_WINDOW, &arcs, &r) == MuyuRpmhRscIoError);
     CHECK(r.cleanup_io_error == 1);
+}
+
+// A three-command transaction is what a multimedia vote sends: two ARC rails
+// and one BCM bus word, in one TCS transfer, every command acked.
+static void test_batch_three_commands(void) {
+    struct model m;
+    MuyuRpmhRscResult r;
+    MuyuRpmhRscIo io = { &m, rd, wr, delay_us };
+    idle_model(&m);
+    const MuyuRpmhRscCmd cmds[3] = {
+        {0x00030010u, 2u},                  // mxc.lvl, hlvl 2
+        {0x00030014u, 5u},                  // mmcx.lvl, hlvl 5
+        {0x00050020u, 0x60000001u},          // MM1 BCM, commit|valid|enable
+    };
+    CHECK(MuyuRpmhRscBatch(&io, 1u << MUYU_RSC_WINDOW, cmds, 3, &r) == MuyuRpmhRscSuccess);
+    CHECK(r.tcs == 0);
+    CHECK(r.wait_for_compl == 7u && r.cmd_enable == 7u);
+    for (unsigned i = 0; i < 3; ++i) {
+        CHECK(r.cmd_status[i] == MUYU_RSC_CMD_STATUS_ACK);
+        CHECK(m.tcs[0].msgid[i] == MSGID);
+        CHECK(m.tcs[0].addr[i] == cmds[i].address);
+        CHECK(m.tcs[0].data[i] == cmds[i].data);   // BCM word passes through unchanged
+    }
+    CHECK(r.irq_clear == 1u && r.irq_enable_after == r.irq_enable_before);
+}
+
+static void test_batch_arguments(void) {
+    struct model m;
+    MuyuRpmhRscResult r;
+    MuyuRpmhRscIo io = { &m, rd, wr, delay_us };
+    const MuyuRpmhRscCmd one = {0x00030000u, 1u};
+    const MuyuRpmhRscCmd two[2] = {{0x00030000u, 1u}, {0x00030004u, 1u}};
+    idle_model(&m);
+    CHECK(MuyuRpmhRscBatch(&io, 1u << MUYU_RSC_WINDOW, 0, 1, &r) == MuyuRpmhRscArgument);
+    CHECK(MuyuRpmhRscBatch(&io, 1u << MUYU_RSC_WINDOW, &one, 0, &r) == MuyuRpmhRscArgument);
+    CHECK(MuyuRpmhRscBatch(&io, 1u << MUYU_RSC_WINDOW, &one, MUYU_RSC_MAX_CMDS + 1, &r) == MuyuRpmhRscArgument);
+    CHECK(MuyuRpmhRscBatch(0, 1u << MUYU_RSC_WINDOW, &one, 1, &r) == MuyuRpmhRscArgument);
+    CHECK(MuyuRpmhRscBatch(&io, 1u << MUYU_RSC_WINDOW, &one, 1, 0) == MuyuRpmhRscArgument);
+    CHECK(MuyuRpmhRscBatch(&io, 0, &one, 1, &r) == MuyuRpmhRscMap);
+    // ncpt is the TCS command capacity: a batch larger than it is refused.
+    m.prnt = (1u << 27) | (8u << 12);
+    CHECK(MuyuRpmhRscBatch(&io, 1u << MUYU_RSC_WINDOW, two, 2, &r) == MuyuRpmhRscConfig);
+    CHECK(m.trace_n == 0);
 }
 
 int main(void) {
@@ -362,6 +407,8 @@ int main(void) {
     test_vote_version_and_config();
     test_vote_map_and_argument();
     test_vote_io_errors();
+    test_batch_three_commands();
+    test_batch_arguments();
     if (failures) {
         printf("MuyuRpmhRsc host tests: %d failure(s)\n", failures);
         return 1;

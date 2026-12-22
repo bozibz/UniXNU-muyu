@@ -155,9 +155,14 @@ GCC-relative convention (`GCC_BASE + 0x77000`, `GCC_BASE + 0x9e000`).
     snapshot) and required by `PianoWcnRails.h` / `BtRpmh.h` / `VideoRpmh.h`
     / `MuyuAdspGlink.cpp`.
 - Ours:
-  - `package/MuyuRpmhRsc.c/h`: targeted GX vote (`MuyuRpmhRscVoteGx`) that
-    parses `gfx.lvl`/`mxc.lvl` and programs DRV-2 directly (polling idle
-    ACTIVE TCS). Working on device for GPU bring-up.
+  - `package/MuyuRpmhRsc.c/h`: DRV-2 transport plus the GX vote.
+    `MuyuRpmhRscBatch` sends 1..16 commands (ARC selectors or BCM words) as
+    one ACTIVE TCS transfer, waits for every command, then cleans the TCS up;
+    `MuyuRpmhRscVoteGx` is now a two-command wrapper (`gfx.lvl` then
+    `mxc.lvl`) and its register sequence is unchanged (host tests pin the
+    exact write trace). The transport is generic enough for `PianoMmVotes`
+    (mxc/mmcx/MM1) and WCN rail batches; what is still missing is the shared
+    owner/serialisation described below.
   - `package/QcomDwc3/*` contains `qcom_rpmh_active_request` (another direct
     DRV-2 path used during USB bring-up).
   - No shared lock, no unified transport, no kernel `piano_rpmh_write_batch`
@@ -438,6 +443,13 @@ Phase 6; keep `sleep-disabled`-equivalent defaults and do not add
 ### Phase 2 - one DRV-2 owner + generic MM votes
 1. Choose kernel unified RPMh transport (patch set) or kext-side `drv2_owner`
    helper; convert `MuyuRpmhRscVoteGx` and `QcomDwc3` first.
+   - Done: `MuyuRpmhRscBatch` is the generic DRV-2 transaction (one ACTIVE
+     TCS, all commands acked, cleanup), and the GX vote is a wrapper.
+   - Still open: the owner word. `QcomDwc3` uses TCS 2 under
+     `AppsSmmuLock`, `MuyuRpmhRscBatch` scans ACTIVE TCS {0,1,2} with no lock,
+     so the two writers can collide. Interim option: one kext-side owner
+     word/mutex both take; final option: 7promac's kernel transport with
+     `sm8750_rpmh_drv2_owner` (needed for sleep anyway).
 2. Port `PianoMmVotes.h` core as a host-testable C/C++ helper (resource
    table mxc/mmcx/MM1, needs/floor/sent/valid words, CAS lock, rollback,
    BCM encode ON/OFF). Host tests mirroring `MuyuRpmhRscHostTests.c` /

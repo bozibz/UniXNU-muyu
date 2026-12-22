@@ -453,6 +453,13 @@ Phase 6; keep `sleep-disabled`-equivalent defaults and do not add
    PwrOn, poll budgets 10 us/200 us/2000 us) and Linux `gcc-sm8750`.
 3. Do not port Hibern8/sleep clocks until real sleep exists; if ported,
    gate behind a boot arg and default off.
+   - Done, not wired: `drivers/ShengUfs/UfsSleepClocks.h` (ported; GCC
+     offsets from our `GccUfs.h`) and
+     `drivers/ShengUfs/tests/UfsSleepClocksHostTests.cpp`, run by
+     `scripts/check-ufs-sleep-clocks-host.py`: suspend order, reverse wake
+     order, GDSC retain-ff/collapse bits, 200/2000 us budgets, rollback on a
+     collapse that never completes, a branch that never wakes. `NativeUfs`
+     does not call it yet (no real sleep).
 
 ### Phase 2 - one DRV-2 owner + generic MM votes
 1. Choose kernel unified RPMh transport (patch set) or kext-side `drv2_owner`
@@ -556,10 +563,12 @@ Phase 6; keep `sleep-disabled`-equivalent defaults and do not add
 (static, no compiler needed), `scripts/check-mm-votes-host.py` (runs
 `package/PianoMmVotesHostTests.cpp`), `scripts/check-mm-backend-host.py`
 (runs `package/MuyuMmBackendHostTests.c` over `MuyuRpmhRsc.c`),
-`scripts/check-spmi-host.py` (runs `package/PianoSpmiHostTests.cpp`) and
+`scripts/check-spmi-host.py` (runs `package/PianoSpmiHostTests.cpp`),
 `scripts/check-spmi-observer-host.py` (runs
-`package/SpmiObserverHostTests.cpp`). Add next: `PianoWcnRails`
-table/refcount.
+`package/SpmiObserverHostTests.cpp`) and
+`scripts/check-ufs-sleep-clocks-host.py` (runs
+`drivers/ShengUfs/tests/UfsSleepClocksHostTests.cpp`). Add next:
+`PianoWcnRails` table/refcount.
 
 ## 6. Open items / device verification needed
 

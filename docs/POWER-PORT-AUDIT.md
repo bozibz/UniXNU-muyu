@@ -196,10 +196,13 @@ zipball (the `PianoA830` kext that owns them is absent):
 
 Our tree has `package/AppsSmmuLock.h`, `package/ShengGpuSmmu.c/h`, and
 `MuyuRpmhRsc.*`, but no equivalents of these shared words and no
-`PianoSpmi.h`/`PianoMmVotes.h`/`PianoWcnRails.h` yet. When porting, hold
-each shared word in exactly one kext and reference it via extern (or one
-header), never define it in two prelinked kexts (duplicate symbols in the
-prelink/kextlink path).
+`PianoWcnRails.h` yet. When porting, hold each shared word in exactly one
+kext and reference it via extern (or one header), never define it in two
+prelinked kexts (duplicate symbols in the prelink/kextlink path).
+`PianoSpmi.h` and `PianoMmVotes.h` are now ported in `package/` (host-tested,
+words not hosted yet), and `PianoScmLock.h` too (ported; host-tested by
+`scripts/check-scm-lock-host.py`: nesting, take-over, lost/unbalanced, two
+kexts in threads never inside together).
 
 ### 2.3 SPMI bus lock / PMIC access
 
@@ -565,8 +568,9 @@ Phase 6; keep `sleep-disabled`-equivalent defaults and do not add
 (runs `package/MuyuMmBackendHostTests.c` over `MuyuRpmhRsc.c`),
 `scripts/check-spmi-host.py` (runs `package/PianoSpmiHostTests.cpp`),
 `scripts/check-spmi-observer-host.py` (runs
-`package/SpmiObserverHostTests.cpp`) and
-`scripts/check-ufs-sleep-clocks-host.py` (runs
+`package/SpmiObserverHostTests.cpp`),
+`scripts/check-scm-lock-host.py` (runs `package/PianoScmLockHostTests.cpp`)
+and `scripts/check-ufs-sleep-clocks-host.py` (runs
 `drivers/ShengUfs/tests/UfsSleepClocksHostTests.cpp`). Add next:
 `PianoWcnRails` table/refcount.
 

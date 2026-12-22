@@ -216,6 +216,16 @@ prelink/kextlink path).
   `PianoUsbHost`, `MuyuPower` (via `PmicChannel`/`PmicSnapshot`) all need
   this bus layer first. Port it as a single self-contained helper (pure
   MMIO/protocol core + host tests), then wire consumers.
+  - Done: `package/PianoSpmi.h` (lock + channel primitives, logic unchanged
+    from 7promac) and `package/PianoSpmiHostTests.cpp` (take/give, nesting,
+    the interrupt state per level, bound take-over, lost hold, command word,
+    byte packing, retry outside the hold, drain after timeout, denied final,
+    readStable), run by `scripts/check-spmi-host.py`.
+  - Still open: `PianoSpmiWords piano_spmi_words` has no definition in any
+    kext yet (the first consumer must host it), the three kext
+    `SpmiObserver.h` accessors are not ported, and no SPMI register has been
+    touched on device. The upstream multi-kext concurrency host test needs
+    those observer headers plus the thermal/torch models.
 
 ### 2.4 LLCC and ISLAND1
 
@@ -470,6 +480,9 @@ Phase 6; keep `sleep-disabled`-equivalent defaults and do not add
 ### Phase 3 - SPMI + PMIC primitives
 1. Port `PianoSpmi.h` protocol core + `SpmiObserver` read path as a helper
    with host tests (MMIO via injected Io callbacks).
+   - Done: the lock and the channel primitives with their host test.
+   - Next: the `SpmiObserver.h` read path (wifi/usb/input variants share the
+     same channel layout) and a host to define `piano_spmi_words`.
 2. Add schema-2 `[spmi]` and `[storage.ufs]` (GCC blocks, SMMU stream 0x60,
    GIC SPI 265) tables to our `board.toml` matching verified values.
 3. No writes in first bring-up; observer reads only.
@@ -527,9 +540,10 @@ Phase 6; keep `sleep-disabled`-equivalent defaults and do not add
 `ShengGmuCommandDbHostTests.c`, `MuyuGmuSmmuHostTests.c`,
 `MuyuThermalHostTests.c`, `MuyuA735HwcgHostTests.c`, `TouchBoardTests.c`,
 `scripts/check-muyu-rpmh-host.py`. Added: `scripts/check-sheng-ufs-gcc-offsets.py`
-(static, no compiler needed) and `scripts/check-mm-votes-host.py` (runs
-`package/PianoMmVotesHostTests.cpp`). Add next: `PianoSpmi`
-observer/arbiter core; `PianoWcnRails` table/refcount.
+(static, no compiler needed), `scripts/check-mm-votes-host.py` (runs
+`package/PianoMmVotesHostTests.cpp`) and `scripts/check-spmi-host.py` (runs
+`package/PianoSpmiHostTests.cpp`). Add next: `SpmiObserver` read path;
+`PianoWcnRails` table/refcount.
 
 ## 6. Open items / device verification needed
 

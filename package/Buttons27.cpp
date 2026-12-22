@@ -257,8 +257,11 @@ class MuyuButtonsHID : public IOHIDDevice {
         MuyuTouchFinger fingers[NVT_SLOTS]{};
         for (unsigned i = 0; i < sample.count; ++i) {
             const auto &p = sample.points[i];
-            fingers[i] = {uint8_t(p.tracking_id), muyuTouchAxis(p.x, NVT_LONG_AXIS_MAX),
-                          muyuTouchAxis(p.y, NVT_SHORT_AXIS_MAX, true)};
+            // 2026-12-22 on device: in the default landscape the panel read left-right
+            // reversed on X and up-down reversed on Y, i.e. the whole space was 180 degrees
+            // off (X raw, Y mirrored). Rotate it: mirror X, keep Y raw.
+            fingers[i] = {uint8_t(p.tracking_id), muyuTouchAxis(p.x, NVT_LONG_AXIS_MAX, true),
+                          muyuTouchAxis(p.y, NVT_SHORT_AXIS_MAX)};
         }
         MuyuTouchReport report;
         report.build(self->active, self->activeCount, fingers, sample.count);

@@ -574,7 +574,10 @@ extern "C" __attribute__((used, noinline)) unsigned muyu_touch27_latency_report(
     return text.used;
 }
 
-extern "C" void boot_log_extra_text(const char *, unsigned) __attribute__((weak_import));
+// A weak definition in this TU, not a weak import: `weak_import` on a mere declaration does not make a weak
+// reference in a static Mach-O kernel link, and an archive member is not pulled for a weak reference either
+// (package/BootLogStubs.c records the first part). A board that provides the real hook wins over this.
+extern "C" __attribute__((weak)) void boot_log_extra_text(const char *, unsigned) {}
 
 extern "C" void muyu_touch27_latency_publish() {
     // Only the existing delivery sampler publishes, after the measured window.
@@ -586,7 +589,7 @@ extern "C" void muyu_touch27_latency_publish() {
     if (now < start || now - start < touch27_latency::windowNs) return;
     const auto length = muyu_touch27_latency_report(report, sizeof(report));
     if (!length || length == sizeof(report) - 1) return;
-    if (&boot_log_extra_text) boot_log_extra_text(report, length);
+    boot_log_extra_text(report, length);   // the weak definition above is never null
     published = activeLegacyDisplay->setProperty("MuyuTouch27Latency", report);
 }
 

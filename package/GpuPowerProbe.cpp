@@ -157,6 +157,10 @@ extern "C" ShengGmuDbStatus ShengGmuCommandDbInputs(const uint8_t *, size_t, uin
 extern "C" AdrenoHfiStartupStatus ShengGmuBuildStartup(const ShengGmuVoteInputs *, AdrenoHfiStartupConfig *) __attribute__((weak));
 extern "C" unsigned ShengGmuPerfVote(unsigned, unsigned *) __attribute__((weak));
 
+// NativeAdrenoPublish names this optional scheduling note. uke's GpuPowerProbe.cpp
+// defines the same stub; a weak_import does not resolve in a static kernel link.
+extern "C" void sheng_sched_note_gpu_client_thread(void) {}
+
 extern "C" {
 extern char boot_progress_ext[8][48];
 extern char boot_progress_ext_wide[2][112];

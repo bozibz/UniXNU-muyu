@@ -221,11 +221,15 @@ prelink/kextlink path).
     the interrupt state per level, bound take-over, lost hold, command word,
     byte packing, retry outside the hold, drain after timeout, denied final,
     readStable), run by `scripts/check-spmi-host.py`.
+  - Done: `package/SpmiObserver.h`, one shared copy of the observer read path
+    (windows, arbiter version/count, APID map/owner lookup, 1..8-byte reads,
+    retry, readStable) ported from the wifi copy that is a superset of the
+    input one, with `package/SpmiObserverHostTests.cpp` (arbiter model) run
+    by `scripts/check-spmi-observer-host.py`.
   - Still open: `PianoSpmiWords piano_spmi_words` has no definition in any
-    kext yet (the first consumer must host it), the three kext
-    `SpmiObserver.h` accessors are not ported, and no SPMI register has been
+    kext yet (the first consumer must host it), and no SPMI register has been
     touched on device. The upstream multi-kext concurrency host test needs
-    those observer headers plus the thermal/torch models.
+    the per-kext accessor consumers plus the thermal/torch models.
 
 ### 2.4 LLCC and ISLAND1
 
@@ -484,9 +488,10 @@ Phase 6; keep `sleep-disabled`-equivalent defaults and do not add
 ### Phase 3 - SPMI + PMIC primitives
 1. Port `PianoSpmi.h` protocol core + `SpmiObserver` read path as a helper
    with host tests (MMIO via injected Io callbacks).
-   - Done: the lock and the channel primitives with their host test.
-   - Next: the `SpmiObserver.h` read path (wifi/usb/input variants share the
-     same channel layout) and a host to define `piano_spmi_words`.
+   - Done: the lock and the channel primitives with their host test; the
+     shared `SpmiObserver.h` read path with its host test.
+   - Next: a host to define `piano_spmi_words`, then wire the first
+     read-only consumer (PON/GPIO APID lookup) on device.
 2. Add schema-2 `[spmi]` and `[storage.ufs]` (GCC blocks, SMMU stream 0x60,
    GIC SPI 265) tables to our `board.toml` matching verified values.
 3. No writes in first bring-up; observer reads only.
@@ -546,9 +551,11 @@ Phase 6; keep `sleep-disabled`-equivalent defaults and do not add
 `scripts/check-muyu-rpmh-host.py`. Added: `scripts/check-sheng-ufs-gcc-offsets.py`
 (static, no compiler needed), `scripts/check-mm-votes-host.py` (runs
 `package/PianoMmVotesHostTests.cpp`), `scripts/check-mm-backend-host.py`
-(runs `package/MuyuMmBackendHostTests.c` over `MuyuRpmhRsc.c`) and
-`scripts/check-spmi-host.py` (runs `package/PianoSpmiHostTests.cpp`). Add
-next: `SpmiObserver` read path; `PianoWcnRails` table/refcount.
+(runs `package/MuyuMmBackendHostTests.c` over `MuyuRpmhRsc.c`),
+`scripts/check-spmi-host.py` (runs `package/PianoSpmiHostTests.cpp`) and
+`scripts/check-spmi-observer-host.py` (runs
+`package/SpmiObserverHostTests.cpp`). Add next: `PianoWcnRails`
+table/refcount.
 
 ## 6. Open items / device verification needed
 

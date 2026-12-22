@@ -526,9 +526,13 @@ Phase 6; keep `sleep-disabled`-equivalent defaults and do not add
 
 ### Phase 7 - upper subsystems (order by dependency and value)
 1. ADSP GLINK core (`MuyuAdspCore` minimal: SMEM/SMP2P/QMP/GLINK + DRV-2
-   proxy votes + handover) and `PianoPowerContract` support
-   (`pianopower::join` works as-is; `callPlatformFunction` paths degrade
-   gracefully; add weak stubs for the 0061/0062 kernel extern symbols).
+   proxy votes + handover). `PianoPowerContract` is ported
+   (`package/PianoPowerContract.h`): `pianopower::join` works as-is; the
+   0061/0062 kernel functions are weak declarations and the `pianopower`
+   wrappers degrade to -1/false/"unknown" when the kernel lacks them (the
+   weak-import pattern is host-checked; the IOKit parts compile only in CI);
+   `llccIslandReady()` is false without a PianoA830 equivalent and
+   `cancelSystemSleep()` returns `kIOReturnUnsupported` on this kernel.
 2. `MuyuPower` (PMIC endpoint + UCSI relay) -> USB-C state.
 3. `PianoDwc3`/`PianoUsbHost`/`PianoXhciHost` (USB host path), using SPMI
    observer and UCSI contract.

@@ -8,8 +8,11 @@
 // needs the three kext SpmiObserver.h headers; this one pins the protocol and the channel semantics.
 //   c++ -std=c++20 -Wall -Wextra -Werror -I. PianoSpmiHostTests.cpp -o spmi_host && ./spmi_host
 #include "PianoSpmi.h"
+#include <atomic>
 #include <cstdio>
 #include <cstring>
+#include <mutex>
+#include <thread>
 
 static int failures;
 #define CHECK(c) do { if (!(c)) { std::printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); ++failures; } } while (0)
@@ -229,12 +232,111 @@ static void testPrimitives()
     piano_spmi_host_lock = nullptr;
 }
 
+// Two "kexts" reading their own observer channel at once, over one command engine: a command stored
+// while another is in flight is dropped, and the channel then shows the engine's last read data (the
+// two failures the 2026-11-12/13 probes saw: an error status, and "ok" with another register's value).
+struct Bus {
+    std::mutex m;
+    bool inFlight = false;
+    uint32_t pendingValue = 0, lastData = 0;
+    unsigned dropped = 0, completed = 0;
+};
+
+static uint32_t busRd(Bus &b, uint32_t off)
+{
+    std::lock_guard<std::mutex> g(b.m);
+    if (off == pianospmi::kStatus) return b.inFlight ? 0u : pianospmi::kDone;
+    if (off == pianospmi::kRdata0) return b.lastData;
+    return 0;
+}
+static void busWr(Bus &b, int apid, uint32_t off, uint32_t)
+{
+    if (off != pianospmi::kCmd) return;
+    std::lock_guard<std::mutex> g(b.m);
+    if (b.inFlight) {
+        ++b.dropped;
+        return;
+    }
+    b.inFlight = true;
+    b.pendingValue = 0x10u + uint32_t(apid);   // this channel's value
+}
+static void busDelay(Bus &b)
+{
+    std::lock_guard<std::mutex> g(b.m);
+    if (b.inFlight) {
+        b.lastData = b.pendingValue;
+        b.inFlight = false;
+        ++b.completed;
+    }
+    std::this_thread::yield();
+}
+
+static uintptr_t noMask(void *) { return 0; }
+static void noUnmask(void *, uintptr_t) {}
+static uint64_t selfA(void *) { return 0x1001; }
+static uint64_t selfB(void *) { return 0x1002; }
+static void spinYield(void *) { std::this_thread::yield(); }
+static PianoSpmiLockOps opsA = {nullptr, noMask, noUnmask, selfA, spinYield, nullptr};
+static PianoSpmiLockOps opsB = {nullptr, noMask, noUnmask, selfB, spinYield, nullptr};
+
+static void worker(Bus &bus, PianoSpmiLock *lock, int apid, std::atomic<unsigned> &wrong)
+{
+    uint8_t v = 0;
+    for (unsigned i = 0; i < 2000; ++i) {
+        const auto r = pianospmi::readOnce([&](uint32_t off) { return busRd(bus, off); },
+                                           [&](uint32_t off, uint32_t val) { busWr(bus, apid, off, val); },
+                                           [&](unsigned) { busDelay(bus); }, 0x10, &v, 1, nullptr, lock);
+        if (r == pianospmi::Result::ok && v != 0x10u + uint32_t(apid)) ++wrong;
+    }
+}
+
+static void runPair(Bus &bus, PianoSpmiLock *a, PianoSpmiLock *b, std::atomic<unsigned> &wrongA, std::atomic<unsigned> &wrongB)
+{
+    std::thread ta(worker, std::ref(bus), a, 0, std::ref(wrongA));
+    std::thread tb(worker, std::ref(bus), b, 1, std::ref(wrongB));
+    ta.join();
+    tb.join();
+}
+
+static void testConcurrency()
+{
+    // Without the lock the model must show the corruption (the test proves it can)...
+    {
+        Bus bus;
+        std::atomic<unsigned> wrongA{0}, wrongB{0};
+        runPair(bus, nullptr, nullptr, wrongA, wrongB);
+        CHECK(bus.dropped > 0);
+        CHECK(wrongA + wrongB > 0);
+    }
+    // ...and with the shared lock, none, every value right, the words free.
+    {
+        PianoSpmiWords words{};
+        PianoSpmiLock lockA{};
+        PianoSpmiLock lockB{};
+        lockA.words = lockB.words = &words;
+        lockA.tag = 0x41414141u;
+        lockB.tag = 0x42424242u;
+        lockA.bound_us = lockB.bound_us = 1000000u;
+        lockA.ops = &opsA;
+        lockB.ops = &opsB;
+        Bus bus;
+        std::atomic<unsigned> wrongA{0}, wrongB{0};
+        runPair(bus, &lockA, &lockB, wrongA, wrongB);
+        CHECK(bus.dropped == 0);
+        CHECK(wrongA == 0 && wrongB == 0);
+        CHECK(words.owner == 0);
+        CHECK(lockA.taken_over == 0 && lockB.taken_over == 0);
+        CHECK(words.contended > 0);   // the two did meet
+    }
+}
+
 int main()
 {
     testProtocol();
     testTakeoverAndCounts();
     testNoLock();
     testPrimitives();
+    testConcurrency();
     if (failures) {
         std::printf("PianoSpmi host tests: %d failure(s)\n", failures);
         return 1;

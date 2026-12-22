@@ -35,6 +35,7 @@ zz-muyu-launchd-compat.patch
 zz-muyu-workloop-snapshot.patch
 zzzz-muyu-native-pmap-user-mappings.patch
 zzzz-muyu-msgbuf-boot-arg.patch
+zzzzz-host-vm-info64-count.patch
 zzzzz-muyu-sandbox-grant-wildcard.patch
 zzzzzz-muyu-gpupool-device-pager-close.patch
 zzzzzzu-muyu-icon-services-cache.patch

@@ -255,13 +255,22 @@ class MuyuButtonsHID : public IOHIDDevice {
         const auto &sample = *static_cast<const TouchSample *>(arg);
         if (sample.queued) muyu_touch27_latency_sample(Touch27Gate, sample.queued, muyu_touch27_latency_now());
         MuyuTouchFinger fingers[NVT_SLOTS]{};
+        // The panel's mounting against the display's rotation is not documented, so each
+        // axis is boot-tunable: muyu-touch-mirror-x / muyu-touch-mirror-y (0 or 1).
+        // 2026-12-22 on device: taps landed up-down reversed (Y), X unchanged.
+        static int mirrorX = -1, mirrorY = -1;
+        if (mirrorX < 0) {
+            uint32_t x = 0, y = 0;
+            PE_parse_boot_argn("muyu-touch-mirror-x", &x, sizeof x);
+            PE_parse_boot_argn("muyu-touch-mirror-y", &y, sizeof y);
+            mirrorX = x ? 1 : 0;
+            mirrorY = y ? 1 : 0;
+            printf("MUYU TOUCH axes mirror-x=%d mirror-y=%d\n", mirrorX, mirrorY);
+        }
         for (unsigned i = 0; i < sample.count; ++i) {
             const auto &p = sample.points[i];
-            // 2026-12-22 on device: in the default landscape the panel read left-right
-            // reversed on X and up-down reversed on Y, i.e. the whole space was 180 degrees
-            // off (X raw, Y mirrored). Rotate it: mirror X, keep Y raw.
-            fingers[i] = {uint8_t(p.tracking_id), muyuTouchAxis(p.x, NVT_LONG_AXIS_MAX, true),
-                          muyuTouchAxis(p.y, NVT_SHORT_AXIS_MAX)};
+            fingers[i] = {uint8_t(p.tracking_id), muyuTouchAxis(p.x, NVT_LONG_AXIS_MAX, mirrorX != 0),
+                          muyuTouchAxis(p.y, NVT_SHORT_AXIS_MAX, mirrorY != 0)};
         }
         MuyuTouchReport report;
         report.build(self->active, self->activeCount, fingers, sample.count);

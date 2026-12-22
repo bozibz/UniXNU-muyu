@@ -95,3 +95,4 @@ jobs:
           python3 scripts/check-scm-lock-host.py
           python3 scripts/check-ufs-sleep-clocks-host.py
           python3 scripts/check-muyu-sleep-model-host.py
+          python3 scripts/check-power-models-host.py

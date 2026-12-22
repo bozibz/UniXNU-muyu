@@ -574,8 +574,10 @@ and `scripts/check-ufs-sleep-clocks-host.py` (runs
 `drivers/ShengUfs/tests/UfsSleepClocksHostTests.cpp`). Add next:
 `PianoWcnRails` table/refcount.
 `scripts/check-muyu-sleep-model-host.py` (runs
-`package/MuyuSleepModelHostTests.cpp`). The `host-tests` job of
-`.github/workflows/ci.yml` runs all eight on ubuntu-latest, so a ported
+`package/MuyuSleepModelHostTests.cpp`) and
+`scripts/check-power-models-host.py` (runs `package/PowerModelsHostTests.cpp`
+over `PowerStartup.h` + `PowerHold.h`). The `host-tests` job of
+`.github/workflows/ci.yml` runs all nine on ubuntu-latest, so a ported
 helper that drifts fails CI without a device or a macOS runner.
 
 ## 6. Open items / device verification needed

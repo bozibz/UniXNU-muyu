@@ -96,3 +96,4 @@ jobs:
           python3 scripts/check-ufs-sleep-clocks-host.py
           python3 scripts/check-muyu-sleep-model-host.py
           python3 scripts/check-power-models-host.py
+          python3 scripts/check-wcn-rails-host.py

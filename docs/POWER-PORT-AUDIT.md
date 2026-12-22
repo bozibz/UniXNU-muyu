@@ -509,6 +509,12 @@ Phase 6; keep `sleep-disabled`-equivalent defaults and do not add
 ### Phase 4 - WCN rails (Wi-Fi/BT power half only)
 1. Add `[wifi]` rail table + generator (or checked-in generated header with
    a host test that regenerates from board.toml) producing `MuyuWifiBoard.h`.
+   - Partly done: `package/MuyuWifiBoard.h` carries the nine rails, GPIOs and
+     counts from 7promac's `[wifi]` section (firmware metadata defines are
+     not carried yet), `package/PianoWcnRails.h` is ported, and
+     `package/PianoWcnRailsHostTests.cpp` passes with it. A board.toml
+     section + generator is still open (our build has no board-header
+     generator).
 2. Port `PianoWcnRails.h` with `PIANO_WCN_RAILS_KERNEL`; no radio bring-up
    yet. Default `release=0`, `blind=0`.
 3. Verify each rail via PMIC read-back on device before porting any WLAN/BT
@@ -576,9 +582,10 @@ and `scripts/check-ufs-sleep-clocks-host.py` (runs
 `scripts/check-muyu-sleep-model-host.py` (runs
 `package/MuyuSleepModelHostTests.cpp`) and
 `scripts/check-power-models-host.py` (runs `package/PowerModelsHostTests.cpp`
-over `PowerStartup.h` + `PowerHold.h`). The `host-tests` job of
-`.github/workflows/ci.yml` runs all nine on ubuntu-latest, so a ported
-helper that drifts fails CI without a device or a macOS runner.
+over `PowerStartup.h` + `PowerHold.h`) and `scripts/check-wcn-rails-host.py`
+(runs `package/PianoWcnRailsHostTests.cpp` with the board's rail table). The
+`host-tests` job of `.github/workflows/ci.yml` runs all ten on ubuntu-latest,
+so a ported helper that drifts fails CI without a device or a macOS runner.
 
 ## 6. Open items / device verification needed
 

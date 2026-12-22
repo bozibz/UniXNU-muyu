@@ -468,9 +468,13 @@ Phase 6; keep `sleep-disabled`-equivalent defaults and do not add
      `package/PianoMmVotesHostTests.cpp` (upstream `mm_votes_host.cpp`: one
      client vs the old VideoRpmh rules over all short sequences, two
      clients, failures/rollback, real threads, cmd-db reader), run by
-     `scripts/check-mm-votes-host.py`. It passes on this host; the DRV-2
-     `send` op is still a test model, and the owner words are not defined
-     in any kext yet.
+     `scripts/check-mm-votes-host.py`.
+   - Done: `package/MuyuMmBackend.h` binds the votes to this board: the
+     helper's own cmd-db walker for `mxc.lvl`/`mmcx.lvl`/`MM1`, and
+     `MuyuRpmhRscBatch` as the single DRV-2 transaction. `MuyuMmBackendHostTests.c`
+     (run by `scripts/check-mm-backend-host.py`) drives rails, the MM1 BCM
+     word, a release and a floor through a software DRV-2 model. The owner
+     words are still not defined in any kext.
 3. Re-host shared words (`piano_mm_votes_owner`, `piano_mm_votes[32]`,
    `sm8750_rpmh_drv2_owner`, `sm8750_gcc_vote_owner`, ...) in one kext and
    list it as library in ported kext descriptors.
@@ -541,9 +545,10 @@ Phase 6; keep `sleep-disabled`-equivalent defaults and do not add
 `MuyuThermalHostTests.c`, `MuyuA735HwcgHostTests.c`, `TouchBoardTests.c`,
 `scripts/check-muyu-rpmh-host.py`. Added: `scripts/check-sheng-ufs-gcc-offsets.py`
 (static, no compiler needed), `scripts/check-mm-votes-host.py` (runs
-`package/PianoMmVotesHostTests.cpp`) and `scripts/check-spmi-host.py` (runs
-`package/PianoSpmiHostTests.cpp`). Add next: `SpmiObserver` read path;
-`PianoWcnRails` table/refcount.
+`package/PianoMmVotesHostTests.cpp`), `scripts/check-mm-backend-host.py`
+(runs `package/MuyuMmBackendHostTests.c` over `MuyuRpmhRsc.c`) and
+`scripts/check-spmi-host.py` (runs `package/PianoSpmiHostTests.cpp`). Add
+next: `SpmiObserver` read path; `PianoWcnRails` table/refcount.
 
 ## 6. Open items / device verification needed
 

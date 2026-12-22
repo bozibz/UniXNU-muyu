@@ -146,8 +146,11 @@ static void delay_us(void *c, unsigned us) {
 static void put16(uint8_t *p, uint16_t v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); }
 static void put32(uint8_t *p, uint32_t v) { put16(p, (uint16_t)v); put16(p + 2, (uint16_t)(v >> 16)); }
 
+// The cmd-db id field is 8 bytes, NUL padded; never read past the string's own NUL.
 static void id8(uint8_t *p, const char *id) {
-    for (unsigned i = 0; i < 8; ++i) p[i] = id[i] ? (uint8_t)id[i] : 0;
+    unsigned i = 0;
+    for (; i < 8 && id[i]; ++i) p[i] = (uint8_t)id[i];
+    for (; i < 8; ++i) p[i] = 0;
 }
 
 static const uint16_t GFX_LEVELS[12] = {0, 56, 64, 128, 192, 224, 256, 320, 384, 400, 416, 432};

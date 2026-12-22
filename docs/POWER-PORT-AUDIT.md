@@ -271,6 +271,19 @@ Ours (`package/UkeGpuSystemCache.h`, `kits/Sm8550Platform/Sm7675Llcc.h`):
   SM8635 are 3200/256 per 7promac, while `UkeGpuSystemCache.h` chose
   3096/512. The working GPU boot uses 3096/512 (and does not activate
   ISLAND1). Do not change until device telemetry or a reviewed decision.
+- Device evidence from the working gm171 boot
+  (`E:\muyu-uke-gpu-gm171-20261219\logs\gm171\msgbuf.txt` lines 552-554):
+  `UKE GPU LLCC: mode=2 result=0 step=5 banks=4 init=3 activate=3 polls=2
+  failed=0/0 got=0 expected=0`, `gpu9 active=0>f attr=0/0/0 htw11 active=0>f
+  attr=0/0/0`, `gbif0=0>2500 gbif1=0>1294a529`.
+  - Confirms 4 LLCC banks and that our working boot activates exactly GPU9
+    and GPUHTW11 (never ISLAND1).
+  - Our GBIF SCACHE values (`0x2500`, `0x1294a529`) are byte-for-byte
+    7promac's `MuyuGpuLlcc.h` constants, so the two trees agree on that
+    register convention.
+  - Still not visible in the log: the slice KiB policy (3096/512 vs
+    3200/256), the ATTR base/stride actually used, and ISLAND1 status. Those
+    need a read-only probe that prints addresses, not just active bits.
 - Kernel 0061/0064 ISLAND1 addresses conflict with `MuyuGpuLlcc.h`:
   - kernel `PIANO_LLCC_BROADCAST 0x26800000`, `PIANO_LLCC_TRP_ATTR 0x41000`,
     `ISLAND1=12`, 64-byte stride -> ATTR0 `0x26841300`, ATTR1

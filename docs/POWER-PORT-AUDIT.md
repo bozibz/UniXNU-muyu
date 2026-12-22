@@ -573,9 +573,10 @@ Phase 6; keep `sleep-disabled`-equivalent defaults and do not add
 and `scripts/check-ufs-sleep-clocks-host.py` (runs
 `drivers/ShengUfs/tests/UfsSleepClocksHostTests.cpp`). Add next:
 `PianoWcnRails` table/refcount.
-The `host-tests` job of `.github/workflows/ci.yml` runs all seven on
-ubuntu-latest, so a ported helper that drifts fails CI without a device or a
-macOS runner.
+`scripts/check-muyu-sleep-model-host.py` (runs
+`package/MuyuSleepModelHostTests.cpp`). The `host-tests` job of
+`.github/workflows/ci.yml` runs all eight on ubuntu-latest, so a ported
+helper that drifts fails CI without a device or a macOS runner.
 
 ## 6. Open items / device verification needed
 

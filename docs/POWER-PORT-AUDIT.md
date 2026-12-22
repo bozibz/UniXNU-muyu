@@ -454,6 +454,13 @@ Phase 6; keep `sleep-disabled`-equivalent defaults and do not add
    table mxc/mmcx/MM1, needs/floor/sent/valid words, CAS lock, rollback,
    BCM encode ON/OFF). Host tests mirroring `MuyuRpmhRscHostTests.c` /
    `ShengGmuVotesHostTests.c`; no kernel dependency in the core.
+   - Done: `package/PianoMmVotes.h` (logic unchanged from 7promac) and
+     `package/PianoMmVotesHostTests.cpp` (upstream `mm_votes_host.cpp`: one
+     client vs the old VideoRpmh rules over all short sequences, two
+     clients, failures/rollback, real threads, cmd-db reader), run by
+     `scripts/check-mm-votes-host.py`. It passes on this host; the DRV-2
+     `send` op is still a test model, and the owner words are not defined
+     in any kext yet.
 3. Re-host shared words (`piano_mm_votes_owner`, `piano_mm_votes[32]`,
    `sm8750_rpmh_drv2_owner`, `sm8750_gcc_vote_owner`, ...) in one kext and
    list it as library in ported kext descriptors.
@@ -520,7 +527,8 @@ Phase 6; keep `sleep-disabled`-equivalent defaults and do not add
 `ShengGmuCommandDbHostTests.c`, `MuyuGmuSmmuHostTests.c`,
 `MuyuThermalHostTests.c`, `MuyuA735HwcgHostTests.c`, `TouchBoardTests.c`,
 `scripts/check-muyu-rpmh-host.py`. Added: `scripts/check-sheng-ufs-gcc-offsets.py`
-(static, no compiler needed). Add next: `PianoMmVotes` core; `PianoSpmi`
+(static, no compiler needed) and `scripts/check-mm-votes-host.py` (runs
+`package/PianoMmVotesHostTests.cpp`). Add next: `PianoSpmi`
 observer/arbiter core; `PianoWcnRails` table/refcount.
 
 ## 6. Open items / device verification needed

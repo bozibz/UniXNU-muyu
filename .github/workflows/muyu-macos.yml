@@ -120,7 +120,7 @@ jobs:
       # muyu-gpu_defconfig: muyu-logo_defconfig + CONFIG_XNU_NATIVE_ADRENO (the GPU branch commit,
       # including the GMU Pool UEFI patch, repack tool, the 49-check GPU port gate, the device
       # Sm8550Platform kit, the kernel_target.py override and the probe/XNU-hook weak shims).
-      GPU_DEVICE_REF: c959a9d3a4e3c9cc63774cd323c79347c74763a6
+      GPU_DEVICE_REF: 2b5063716fe49d306d56a4356e525feac561df20
       GOP_REF: 2848d67262707487eabdfc2eca4a84da49348bd2
       DATA_SEED_REPOSITORY: ${{ github.repository }}
     steps:
@@ -276,6 +276,29 @@ jobs:
               out.write(f'board={name}\n')
               out.write(f'work={ctx.work}\n')
           PY
+
+      # Reuse the expensive XNU inputs across dispatches that share the same pinned
+      # source/device/GOP/Xcode/runner. The two dominant passes are the RELEASE
+      # reference build (build-fileset-release-reference.py --lto, reusable() via its
+      # .json digest record) and the XNU bootstrap pass (skipped when startup.o.json
+      # already exists). Caching their inputs/outputs turns a ~31 min cold build into
+      # an incremental one. save-always keeps the prepared tree even if the link fails.
+      - name: Cache the XNU build tree
+        id: xnu-cache
+        if: inputs.defconfig == 'muyu-gpu_defconfig' && inputs.steps == 'kernel'
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          save-always: true
+          path: |
+            ${{ steps.check.outputs.work }}/tree/.cache/xnu-work
+            ${{ steps.check.outputs.work }}/tree/.cache/fakeroot
+            ${{ steps.check.outputs.work }}/tree/build/xnu/ios-obj
+            ${{ steps.check.outputs.work }}/tree/build/xnu/fileset-reference
+            ${{ steps.check.outputs.work }}/tree/build/corecrypto-2023
+            ${{ steps.check.outputs.work }}/tree/build/libpthread-kernel
+            ${{ steps.check.outputs.work }}/tree/build/armdt-platform
+            ${{ steps.check.outputs.work }}/tree/build/armcpu
+          key: muyu-xnu-${{ runner.os }}-${{ inputs.runner }}-${{ inputs.xcode }}-${{ env.SOURCE_REF }}-${{ steps.device-ref.outputs.revision }}-${{ env.GOP_REF }}-${{ inputs.defconfig }}
 
       - name: Resolve host tools for the Muyu Logo kernel
         if: (inputs.defconfig == 'muyu-logo_defconfig' || inputs.defconfig == 'muyu-gpu_defconfig') && inputs.steps == 'kernel'

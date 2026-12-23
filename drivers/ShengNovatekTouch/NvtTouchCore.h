@@ -24,10 +24,9 @@
 // The centroid weighs a node by how far it is above this share of its blob's peak (percent), so the fringe nodes that come and go with
 // noise do not pull the position around.
 #define NVT_CENTROID_FLOOR 30
-// Maxima this many nodes apart or closer (rows and columns) are one finger. int-272: 187 unlocks for 59 strokes, the lift-off speeds
-// stepped by half a node per frame.
+// Merge nearby maxima of a finger, preserving separate peaks assigned to established fingers.
 #define NVT_MERGE_SPAN 2
-// Frames a tracked finger may go unseen before it counts as lifted (8.3 ms each at 120 Hz). The finger is reported where it was meanwhile.
+// Grace for partial dropouts (8.3 ms per scan at 120 Hz). A quiet scan releases immediately.
 #define NVT_HOLD_FRAMES 3
 #define NVT_SLOTS 12
 #define NVT_STARTUP_FRAMES 72
@@ -56,8 +55,8 @@ struct nvt_contact {
 struct nvt_slot {
     int active, tracking_id, age, x, y;
     int rx, ry;      // the position last reported, after the filter (x, y stay raw: tracking uses them)
-    int64_t fx, fy;     // the filtered position, in 1/16 coordinate units
-    int64_t vx, vy;     // the smoothed speed, coordinate units per second
+    long fx, fy;     // the filtered position, in 1/16 coordinate units
+    long vx, vy;     // the smoothed speed, coordinate units per second
     int dx, dy;      // the last raw step per frame: tracking looks for the blob where the finger is heading
     int missed;      // consecutive frames without a matching blob (held while <= NVT_HOLD_FRAMES)
     int miss_reason; // why the first of those frames had no match (NVT_MISS_*)
@@ -75,17 +74,17 @@ struct nvt_touch_core {
     // Raw frame-to-frame movement of tracked contacts that moved less than 4 * NVT_FUZZ (a resting or slow finger): frames, summed
     // and largest step per axis, in coordinate units: the noise the filter has to cover. Smoothed: the reported steps of those frames,
     // summed and largest: what is left of that noise.
-    uint64_t jitter_frames, jitter_sum;
+    unsigned long jitter_frames, jitter_sum;
     int jitter_max;
-    uint64_t smoothed_sum;
+    unsigned long smoothed_sum;
     int smoothed_max;
     // Maxima folded into a stronger one within NVT_MERGE_SPAN nodes (one finger seen as two peaks).
-    uint64_t merges;
+    unsigned long merges;
     // Most maxima in one frame, frames with more maxima than the table holds (the weakest are dropped), and frames whose quiet nodes
     // moved the reference.
-    uint64_t peaks_max, peak_overflows, reference_frames;
+    unsigned long peaks_max, peak_overflows, reference_frames;
     // Fingers that went unseen and came back within NVT_HOLD_FRAMES, fingers lifted per miss reason, and frames by type (2 / 4).
-    uint64_t holds_bridged, ends[NVT_MISS_KINDS], frames_by_type[2];
+    unsigned long holds_bridged, ends[NVT_MISS_KINDS], frames_by_type[2];
     struct nvt_slot slots[NVT_SLOTS];
     // Scratch for nvt_touch_process: 19 KB, kept here because kernel threads have 16 KiB stacks (a stack probe in the
     // function prologue faulted on hardware when these were locals).

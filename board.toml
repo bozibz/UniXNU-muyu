@@ -217,6 +217,27 @@ roots = [
   "com.apple.security.sandbox",
   "com.apple.iokit.IOHIDFamily",
   "com.apple.iokit.IOHIDEventDriver",
+  # USB prelink roots: build-muyu-gop-legacy-27.py emits usb-bindings.S /
+  # usb-addresses.S whose <name>.original absolute symbols point into
+  # AppleUSBXDCI / AppleUSBXHCI __TEXT_EXEC (e.g.
+  # __ZN12AppleUSBXDCI12opaque201_11Ev.original -> 0xfffffe000a69f9fc + slide).
+  # Without these roots prelink refuses the bindings with an Original target is
+  # not retained executable code error (docs/USB-BRINGUP-20261218.md gm86). Keep
+  # this set identical to the validated uke / gm171 list (12 USB + 2 excludes).
+  "com.apple.iokit.IOUSBDeviceFamily",
+  "com.apple.driver.AppleUSBXDCI",
+  "com.apple.driver.AppleUSBDeviceMux",
+  "com.apple.driver.AppleUSBAudio",
+  "com.apple.iokit.IOUSBHostFamily",
+  "com.apple.driver.usb.AppleUSBXHCI",
+  "com.apple.driver.usb.AppleUSBHub",
+  "com.apple.driver.usb.AppleUSBHostCompositeDevice",
+  "com.apple.driver.usb.IOUSBHostHIDDevice",
+  "com.apple.iokit.IOUSBMassStorageDriver",
+  "com.apple.iokit.IOSCSIArchitectureModelFamily",
+  "com.apple.iokit.IOSCSIBlockCommandsDevice",
+  "!com.apple.driver.AppleOnboardSerial",
+  "!com.apple.driver.AppleSMC",
 ]
 
 # The shared 24A446 policy requires the real Legacy display and HID adapter

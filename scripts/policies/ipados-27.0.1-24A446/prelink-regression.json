@@ -1,6 +1,6 @@
 {
   "kernelcache_sha256": "38e6d9fa5f789b8228f4617ef4c6d2a3fd8ab564abdc9b62920f1db53fc1780a",
-  "description": "Remaining unresolved references of the 24A446 startup baseline. This bounds regressions, not runtime qualification. Device copy: adds bounded entries for the USB prelink roots (AppleUSBXHCI and IOPCIFamily each call 0xfffffe000aec5fac once; 1 site each).",
+  "description": "Remaining unresolved references of the 24A446 startup baseline. This bounds regressions, not runtime qualification. Device copy: adds bounded entries for the USB prelink roots (AppleUSBXHCI, IOPCIFamily and IOUSBHostFamily; 1 site each).",
   "required_original_branches": [
     "__ZN25IOMobileFramebufferLegacyC2EPK11OSMetaClass",
     "__ZN11IOHIDDevice10handleOpenEP9IOServicejPv"
@@ -54,6 +54,9 @@
     },
     "com.apple.iokit.IOSurface": {
       "0xfffffe000b4b6724": 1
+    },
+    "com.apple.iokit.IOUSBHostFamily": {
+      "0xfffffe000b4bb63c": 1
     },
     "com.apple.security.AppleImage4": {
       "0xfffffe000b5a3ba8": 1

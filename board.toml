@@ -171,8 +171,9 @@ kernel = "build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.u
 # (scripts/data/ipados-27.0.1-24A446/, scripts/check-ipados27-abi-fixtures.py) are keyed to it.
 kernelcache_sha256 = "38e6d9fa5f789b8228f4617ef4c6d2a3fd8ab564abdc9b62920f1db53fc1780a"
 # Device copy of the shared 24A446 policy, identical except bounded stubbed entries:
-# the USB prelink roots pull AppleUSBXHCI and IOPCIFamily into the closure, and each
-# calls the old kernel at 0xfffffe000aec5fac once with no reviewed pair yet. 1 site each.
+# the USB prelink roots pull AppleUSBXHCI and IOPCIFamily into the closure (each calls the
+# old kernel at 0xfffffe000aec5fac once) and IOUSBHostFamily calls 0xfffffe000b4bb63c once;
+# none has a reviewed pair yet. 1 site each.
 regression_policy = "scripts/policies/ipados-27.0.1-24A446/prelink-regression.json"
 # The 24A446 kexts are linked at 0xfffffe00…; 0x1f000000000 puts them at 0xfffffff0…, the same final
 # region the 21H461 board uses. -0x1000000 (the 21H461 value, inherited by the 27 OS profile) would move

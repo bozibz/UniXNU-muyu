@@ -21,7 +21,7 @@ ABI = Path(__file__).with_name('data') / 'ipados-27.0.1-24A446/legacy-display.js
 HID_ABI = ABI.with_name('hid-device.json')
 HID_OBSERVER_ABI = ABI.with_name('hid-event-observer.json')
 HID_SOURCE_PIN = 'e31e90a24c27ad6cbe981650d12a1a4124065b03'
-PHYSICAL_BUTTON_PROFILE = 'telephony-phone'
+PHYSICAL_BUTTON_PROFILE = 'keyboard-consumer-report2'
 TOUCH_REQUEST_TRACE = 'uncorrelated-input-and-request-stages'
 # Reviewed AppleMobileFileIntegrity CoreEntitlements GOT site in the 24A446 fileset.
 AMFI_STACK_SHIFT_SITE = 0xfffffe0008136458
@@ -179,8 +179,10 @@ def verify_logo_status(data):
 
 
 def verify_physical_button_profile(data, collection):
-    # One unnumbered input byte: Consumer Power at bit 1 and Volume Down at bit 3.
-    descriptor = bytes.fromhex('050b0901a101 050c1500250175019501 810309308102 810309ea8102 95048103c0')
+    # Keyboard Application with consumer usages in report 2 (Buttons27.cpp descriptor).
+    descriptor = bytes.fromhex('05010906a1018501 050719e029e715002501 750195088102 750895018103 '
+                               '1900296515002565 750895068100 '
+                               '8502050c0940093009e909ea15002501 750195048102 750495018103c0')
     if descriptor not in data or b'MUYU LOGO STATUS  t=%us  first frame pending' not in data:
         raise ValueError('Missing the physical button descriptor or first-frame status')
     if any(s in data for s in (b'BUTTON ELEMENTS if-open=', b'BUTTON CLIENTS open=', b'BUTTON BACKBOARD enq=')):
@@ -190,11 +192,13 @@ def verify_physical_button_profile(data, collection):
     end = xml.index(b'</plist>') + len(b'</plist>')
     driver, = (entry for entry in plistlib.loads(xml[:end])['_PrelinkInfoDictionary']
                if entry.get('CFBundleIdentifier') == 'com.apple.iokit.IOHIDEventDriver')
-    match = driver['IOKitPersonalities']['HID Buttons']
+    match = driver['IOKitPersonalities']['HID Keyboard Driver']
     if (match.get('IOClass'), match.get('IOProviderClass'), match.get('DeviceUsagePairs'),
             match.get('HIDDefaultBehavior')) != ('IOHIDEventDriver', 'IOHIDInterface',
-                                                   [{'DeviceUsagePage': 11, 'DeviceUsage': 1}], ''):
-        raise ValueError('Unexpected native 24A446 HID Buttons match')
+                                                  [{'DeviceUsage': 6, 'DeviceUsagePage': 1},
+                                                   {'DeviceUsage': 7, 'DeviceUsagePage': 1},
+                                                   {'DeviceUsage': 105, 'DeviceUsagePage': 32}], ''):
+        raise ValueError('Unexpected native 24A446 HID keyboard match')
 
 
 def verify_logo_process_hooks(data):

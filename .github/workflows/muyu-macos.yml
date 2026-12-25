@@ -120,7 +120,7 @@ jobs:
       # muyu-gpu_defconfig: muyu-logo_defconfig + CONFIG_XNU_NATIVE_ADRENO (the GPU branch commit,
       # including the GMU Pool UEFI patch, repack tool, the 49-check GPU port gate, the device
       # Sm8550Platform kit, the kernel_target.py override and the probe/XNU-hook weak shims).
-      GPU_DEVICE_REF: 3bb53c374634f357b2282fe3f400daacbb28c7ff
+      GPU_DEVICE_REF: 5ad19fa08441149dc85d5bd79bc86a7875cba779
       GOP_REF: 2848d67262707487eabdfc2eca4a84da49348bd2
       DATA_SEED_REPOSITORY: ${{ github.repository }}
     steps:
@@ -571,6 +571,35 @@ jobs:
           else
             ./unixnu build kernel
           fi
+
+      - name: Summarize a failed prelink record
+        if: failure() && inputs.steps == 'kernel'
+        env:
+          WORK: ${{ steps.check.outputs.work }}
+        run: |
+          # kernel.py keeps the last diagnostic record as kernel.failed.json; stage its
+          # text-only bounds so a regression failure names every unresolved pair at once.
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          work = Path(os.environ['WORK'])
+          record = work / 'kernel/kernel.failed.json'
+          if not record.is_file():
+              raise SystemExit(0)
+          data = json.loads(record.read_text())
+          lines = [f"matcher_version {data.get('matcher_version')} stub_symbol {data.get('stub_symbol')}"]
+          for kind in ('stubbed', 'missing'):
+              entries = data.get(kind, {})
+              lines.append(f"{kind}: {sum(len(t) for t in entries.values())} pairs in {len(entries)} owners")
+              for owner, targets in entries.items():
+                  for target, count in targets.items():
+                      lines.append(f"  {kind} {owner} {target} {count}")
+          lines.append(f"closure: {len(data.get('closure') or [])} kexts")
+          out = work / 'logs/prelink-failed-summary.log'
+          out.parent.mkdir(parents=True, exist_ok=True)
+          out.write_text('\n'.join(lines) + '\n')
+          print('\n'.join(lines))
+          PY
 
       - name: Verify the linked Muyu display kernel
         if: inputs.defconfig == 'muyu-logo_defconfig' || inputs.defconfig == 'muyu-gpu_defconfig'

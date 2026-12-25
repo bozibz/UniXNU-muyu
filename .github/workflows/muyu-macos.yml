@@ -703,7 +703,7 @@ jobs:
 
       - name: Export the Apple-derived outputs
         id: export
-        if: success() && (contains(inputs.steps, 'payload') || inputs.defconfig == 'muyu-logo_defconfig' || inputs.defconfig == 'muyu-gpu_defconfig')
+        if: (success() || steps.kernel.outcome == 'success') && (contains(inputs.steps, 'payload') || inputs.defconfig == 'muyu-logo_defconfig' || inputs.defconfig == 'muyu-gpu_defconfig')
         env:
           WORK: ${{ steps.check.outputs.work }}
           EXPORT_PASSPHRASE: ${{ secrets.MUYU_DATA_SEED_PASSPHRASE }}
@@ -729,7 +729,7 @@ jobs:
 
       - name: Upload the encrypted M5 outputs
         id: export-upload
-        if: success() && steps.export.outcome == 'success'
+        if: (success() || steps.kernel.outcome == 'success') && steps.export.outcome == 'success'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: muyu-m5-outputs-encrypted-${{ github.run_id }}-${{ github.run_attempt }}
